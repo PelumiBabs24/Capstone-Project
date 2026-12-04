@@ -129,3 +129,13 @@ Prompt: Document the layered architecture and booking lifecycle, add the booking
 What came back: Added the architecture diagrams, booking state machine, HTTP router and app, server configuration/entrypoint, a minimal public index page, and tests for state transitions, routing, HTTP health, error responses, malformed JSON, and static path containment.
 
 What was wrong (or "nothing"): The workspace had no public/ directory, so a minimal index.html was added to make the static-file server demonstrably usable. No prompt rules were unclear.
+
+Post-Review Fixes
+
+Booking state machine (`src/domain/bookingStateMachine.js`): Updated `canTransition()` to check `Object.hasOwn(BOOKING_TRANSITIONS, from)` before reading the transitions. This prevents inherited properties such as `toString` and `constructor` from being treated as booking states. Unknown booking states safely return `false`.
+
+Architecture documentation (`docs/architecture.md`): Changed `EVENTS ||--|{ TICKET_TIERS : offers` to `EVENTS ||--o{ TICKET_TIERS : offers`, representing that an event can have zero or more ticket tiers, including drafts that do not yet have tiers.
+
+Testing and verification during the Build 3 review before merging PR #4:
+- `node --test test/bookingStateMachine.test.js`: 3 passed, 0 failed.
+- `npm test`: 42 passed, 0 failed.

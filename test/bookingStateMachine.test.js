@@ -40,6 +40,8 @@ test('rejects every other move between defined states', () => {
 
 test('rejects unknown booking states', () => {
   assert.equal(canTransition('unknown', 'paid'), false);
+  assert.equal(canTransition('toString', 'paid'), false);
+  assert.equal(canTransition('constructor', 'paid'), false);
   assert.throws(
     () => assertTransition('pending', 'unknown'),
     (error) => error instanceof DomainError && error.code === 'INVALID_TRANSITION',

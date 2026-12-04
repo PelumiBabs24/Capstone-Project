@@ -17,7 +17,11 @@ export const BOOKING_TRANSITIONS = Object.freeze({
 });
 
 export function canTransition(from, to) {
-  return BOOKING_TRANSITIONS[from]?.includes(to) ?? false;
+  if (!Object.hasOwn(BOOKING_TRANSITIONS, from)) {
+    return false;
+  }
+
+  return BOOKING_TRANSITIONS[from].includes(to);
 }
 
 export function assertTransition(from, to) {

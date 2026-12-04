@@ -21,7 +21,7 @@ flowchart TD
 ```mermaid
 erDiagram
   USERS ||--o{ EVENTS : organizes
-  EVENTS ||--|{ TICKET_TIERS : offers
+  EVENTS ||--o{ TICKET_TIERS : offers
   USERS ||--o{ BOOKINGS : makes
   TICKET_TIERS ||--o{ BOOKINGS : reserves
   USERS {
