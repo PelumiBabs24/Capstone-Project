@@ -121,3 +121,11 @@ Prompt: Implement event publishing and summaries, stable merge sort, event filte
 What came back: Added domain sorting and search helpers, publishing and summary functions, unpublishing to satisfy the S04 acceptance criteria, a Node test script, and acceptance-focused tests.
 
 What was wrong (or "nothing"): The first date-sort test expected title order before considering that one event had an earlier time on the same day. The test expectation was corrected to check chronological order first, then title and id for equal timestamps. No implementation rule was uncertain.
+
+Build 3
+
+Prompt: Document the layered architecture and booking lifecycle, add the booking state machine, and build a minimal HTTP router/server with static files, configuration, and tests.
+
+What came back: Added the architecture diagrams, booking state machine, HTTP router and app, server configuration/entrypoint, a minimal public index page, and tests for state transitions, routing, HTTP health, error responses, malformed JSON, and static path containment.
+
+What was wrong (or "nothing"): The workspace had no public/ directory, so a minimal index.html was added to make the static-file server demonstrably usable. No prompt rules were unclear.
