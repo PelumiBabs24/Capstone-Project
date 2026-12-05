@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DomainError } from '../src/domain/errors.js';
+import { DomainError } from '../src/services/domain/errors.js';
 import {
   acceptWaitlistOffer,
   addTier,
@@ -14,7 +14,7 @@ import {
   offerNextOnWaitlist,
   rejectWaitlistOffer,
   seatsLeft,
-} from '../src/domain/inventory.js';
+} from '../src/services/domain/inventory.js';
 
 function setupCapacity(count = 3) {
   const store = createStore();

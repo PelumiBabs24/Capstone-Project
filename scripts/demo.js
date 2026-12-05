@@ -1,4 +1,4 @@
-import { DomainError } from '../src/domain/errors.js';
+import { DomainError } from '../src/services/domain/errors.js';
 import {
   addTier,
   bookTickets,
@@ -9,7 +9,7 @@ import {
   joinWaitlist,
   offerNextOnWaitlist,
   seatsLeft,
-} from '../src/domain/inventory.js';
+} from '../src/services/domain/inventory.js';
 
 const store = createStore();
 const event = createEvent(store, {
