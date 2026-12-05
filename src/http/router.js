@@ -1,4 +1,4 @@
-import { DomainError } from '../domain/errors.js';
+import { DomainError } from '../services/domain/errors.js';
 
 function splitPath(path) {
   if (typeof path !== 'string' || !path.startsWith('/')) {

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DomainError } from '../src/domain/errors.js';
+import { DomainError } from '../src/services/domain/errors.js';
 import {
   BOOKING_STATES,
   assertTransition,
   canTransition,
-} from '../src/domain/bookingStateMachine.js';
+} from '../src/services/domain/bookingStateMachine.js';
 
 const allowed = [
   ['pending', 'paid'],

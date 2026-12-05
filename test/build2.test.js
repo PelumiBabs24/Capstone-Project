@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DomainError } from '../src/domain/errors.js';
+import { DomainError } from '../src/services/domain/errors.js';
 import {
   addTier,
   bookTickets,
@@ -10,9 +10,9 @@ import {
   publishEvent,
   seatsLeft,
   unpublishEvent,
-} from '../src/domain/inventory.js';
-import { filterEvents, searchEvents, sortEvents } from '../src/domain/eventSearch.js';
-import { mergeSort } from '../src/domain/sorting.js';
+} from '../src/services/domain/inventory.js';
+import { filterEvents, searchEvents, sortEvents } from '../src/services/domain/eventSearch.js';
+import { mergeSort } from '../src/services/domain/sorting.js';
 
 function expectCode(action, code) {
   assert.throws(action, (error) => error instanceof DomainError && error.code === code);

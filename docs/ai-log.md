@@ -132,7 +132,7 @@ What was wrong (or "nothing"): The workspace had no public/ directory, so a mini
 
 Post-Review Fixes
 
-Booking state machine (`src/domain/bookingStateMachine.js`): Updated `canTransition()` to check `Object.hasOwn(BOOKING_TRANSITIONS, from)` before reading the transitions. This prevents inherited properties such as `toString` and `constructor` from being treated as booking states. Unknown booking states safely return `false`.
+Booking state machine (`src/services/domain/bookingStateMachine.js`): Updated `canTransition()` to check `Object.hasOwn(BOOKING_TRANSITIONS, from)` before reading the transitions. This prevents inherited properties such as `toString` and `constructor` from being treated as booking states. Unknown booking states safely return `false`.
 
 Architecture documentation (`docs/architecture.md`): Changed `EVENTS ||--|{ TICKET_TIERS : offers` to `EVENTS ||--o{ TICKET_TIERS : offers`, representing that an event can have zero or more ticket tiers, including drafts that do not yet have tiers.
 
