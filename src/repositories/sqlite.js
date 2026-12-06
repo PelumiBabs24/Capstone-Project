@@ -1,3 +1,5 @@
+import { DomainError } from '../domain/errors.js';
+
 function copy(value) {
   return structuredClone(value);
 }
@@ -176,6 +178,46 @@ export class SqliteRepository {
       booking.status,
     );
     return copy(booking);
+  }
+
+  async createBookingWithInventory(booking) {
+    this.database.exec('BEGIN IMMEDIATE');
+    let transactionOpen = true;
+
+    try {
+      ensureUser(this.database, booking.userId);
+      const reservation = this.database.prepare(`
+        UPDATE ticket_tiers
+        SET sold = sold + ?
+        WHERE id = ? AND sold + ? + reserved <= capacity
+      `).run(booking.quantity, booking.tierId, booking.quantity);
+
+      if (reservation.changes !== 1) {
+        this.database.exec('ROLLBACK');
+        transactionOpen = false;
+        throw new DomainError('SOLD_OUT', 'The requested tickets are sold out');
+      }
+
+      this.database.prepare(`
+        INSERT INTO bookings (id, reference, user_id, tier_id, quantity, amount_cents, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        booking.id,
+        booking.reference,
+        booking.userId,
+        booking.tierId,
+        booking.quantity,
+        booking.amountCents,
+        booking.status,
+      );
+
+      this.database.exec('COMMIT');
+      transactionOpen = false;
+      return copy(booking);
+    } catch (error) {
+      if (transactionOpen) this.database.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   async findBookingByReference(reference) {

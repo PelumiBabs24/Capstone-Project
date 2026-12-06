@@ -1,5 +1,5 @@
 import { assertTransition } from '../domain/bookingStateMachine.js';
-import { cancelBooking as cancelBookingRule, bookTickets } from '../domain/inventory.js';
+import { cancelBooking as cancelBookingRule, prepareBooking } from '../domain/inventory.js';
 import { DomainError } from '../domain/errors.js';
 import { requireText } from '../domain/validation.js';
 import { loadDomainStore } from './domainStore.js';
@@ -22,9 +22,8 @@ export function createBookingService(repository, paymentGateway) {
       if (event && event.status !== 'published') {
         throw new DomainError('INVALID_STATE', 'Tickets can only be booked for published events');
       }
-      const booking = bookTickets(store, input?.tierId, userId, input?.quantity);
-      await repository.saveTier(tier);
-      return repository.createBooking(booking);
+      const booking = prepareBooking(store, input?.tierId, userId, input?.quantity);
+      return repository.createBookingWithInventory(booking);
     },
 
     async viewBooking(reference, userId) {
