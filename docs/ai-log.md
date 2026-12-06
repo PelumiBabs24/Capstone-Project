@@ -167,3 +167,13 @@ What came back: Added a read-only service operation using the injected repositor
 What was wrong (or "nothing"): Nothing found. A whitespace-only path reference returns `VALIDATION`, an unknown reference returns `NOT_FOUND`, and an owner mismatch returns `FORBIDDEN`.
 
 Verification: `npm test` passed (76 tests); the focused API and OpenAPI tests passed (22 tests); `npm run demo` and `npm run benchmark` passed. A live HTTP check confirmed the owner can view pending, paid and cancelled bookings, another user receives `403`, and create, pay and cancel still work. The OpenAPI route and Scalar page were checked over HTTP, and the rendered Scalar navigation displays `GET /api/bookings/{reference}`.
+
+Build 5: SQLite and overselling, Stage 1
+
+Prompt: Add a built-in `node:sqlite` connection, schema, SQLite repository implementing the existing memory repository interface, persistent server composition, repeat-safe seeding, and an isolated 50-request oversell demo. Keep the `sold <= capacity` CHECK and do not implement the atomic Stage 2 fix.
+
+What came back: The server now injects `SqliteRepository`; the same event and booking services continue to work with either SQLite or `MemoryRepository`. The schema creates users, events, ticket tiers and bookings with foreign keys, uniqueness and validation constraints. The seed can run repeatedly, and the oversell demo uses a temporary database.
+
+What was wrong (or "nothing"): The Stage 1 result is the intended bug: each service call can load the same sold-count snapshot before yielding, approve the remaining seat in its own local store, and then save an absolute sold count of capacity. The run produced 50 successful requests, 0 failed requests (0 proper `SOLD_OUT` responses and 0 SQLite CHECK errors), and 99 booking rows for capacity 50; the sold counter remained 50. The constraint protects the counter; it does not ensure the counter agrees with booking rows. An initial test expected the tier's pre-booking sold count and assumed a SQLite error code; I corrected it to assert the persisted increment and the runtime's CHECK/FK error messages.
+
+Verification: `npm test` passed (80 tests); `npm run seed` passed twice; `npm run demo` and `npm run benchmark` passed. `npm run oversell` reproduced the mismatch above. The SQLite restart test created and read event/booking data through the HTTP API across server/database close and reopen. Node v24.21.0 exposes `node:sqlite`; the required CHECK was separately verified to reject an out-of-range sold count.
