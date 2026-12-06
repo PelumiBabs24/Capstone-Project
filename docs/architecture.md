@@ -1,13 +1,16 @@
 # Build 4 Architecture
 
-Build 4 is a plain JavaScript ES-module application running on Node.js. The API uses an in-memory repository: all application data is lost when the server stops. The Node server and API have no npm runtime dependencies; the Scalar documentation page loads its API-reference module from a CDN.
+Build 5 is a plain JavaScript ES-module application running on Node.js. The server uses SQLite through the built-in `node:sqlite` module, and application data persists in `data/ticketing.db` unless `DATABASE_PATH` selects another file. Tests can continue to inject the in-memory repository. The API has no npm runtime dependencies; the Scalar documentation page loads its API-reference module from a CDN.
 
 ## Project structure
 
 ```text
 src/
   config.js                         validates the server port
-  server.js                         constructs dependencies and starts the server
+  server.js                         constructs SQLite-backed dependencies and starts the server
+  db/
+    connection.js                   opens SQLite and applies the schema
+    schema.sql                      users, events, tiers, bookings and constraints
   domain/
     bookingStateMachine.js          allowed booking status transitions
     errors.js                       DomainError type and error codes
@@ -26,13 +29,17 @@ src/
   lib/
     mockPaymentGateway.js            success/decline simulation using mock tokens
   repositories/
-    memory.js                       asynchronous Map-backed data access
+    memory.js                       asynchronous Map-backed data access for tests
+    sqlite.js                       asynchronous SQLite repository interface
   services/
     bookingService.js               booking, payment and cancellation use cases
     domainStore.js                  adapts repository snapshots for domain rules
     eventService.js                 event use cases and event visibility
 
-test/                               node:test domain, HTTP, API and OpenAPI tests
+test/                               node:test domain, HTTP, API, OpenAPI and SQLite tests
+scripts/
+  seed.js                           idempotently adds one sample event and tier
+  oversell-demo.js                  isolated Stage 1 stale-snapshot demonstration
 public/
   index.html                        minimal static page
   docs.html                         Scalar API reference client
@@ -48,18 +55,18 @@ flowchart LR
   Routes --> Services
   Services --> Domain[Domain rules]
   Services --> Repository[MemoryRepository]
-  Repository --> Maps[(In-memory Maps)]
+  Repository --> SQLite[(data/ticketing.db)]
   App --> Static[Static-file handler]
   Scalar[Scalar docs page] -->|GET /openapi.json| App
 ```
 
-`server.js` creates one `MemoryRepository`, injects it into `eventService` and `bookingService`, injects the mock payment gateway into the booking service, and passes those services to `createApp()`. The HTTP app uses the existing `Router`; `apiRoutes.js` registers handlers that extract path parameters, request bodies and caller identity, invoke services, and choose HTTP success statuses. Business rules remain in services and `src/domain/`, not in route handlers.
+`server.js` creates one SQLite database and `SqliteRepository`, injects that repository into `eventService` and `bookingService`, injects the mock payment gateway into the booking service, and passes those services to `createApp()`. The HTTP app uses the existing `Router`; `apiRoutes.js` registers handlers that extract path parameters, request bodies and caller identity, invoke services, and choose HTTP success statuses. Business rules remain in services and `src/domain/`, not in route handlers. The same service factories are still tested with `MemoryRepository`.
 
 `Router.routes` exposes read-only copies of registered method/path pairs. The OpenAPI test compares this metadata to the documented methods and paths so additions or removals cannot silently drift from the API reference.
 
 ## Repository and domain boundary
 
-`MemoryRepository` stores events, ticket tiers and bookings in private `Map` instances. Booking references have a separate map to locate their booking. Repository methods are asynchronous and return structured clones, so callers work with snapshots rather than mutating repository state accidentally. The repository handles reads and writes only; it does not decide whether an event can be published or a booking can be paid.
+`SqliteRepository` implements the same asynchronous methods as `MemoryRepository`. It maps SQL rows back to the existing event, ticket-tier and booking shapes; event `tierIds` are reconstructed from ticket tiers. SQL values use bound parameters. The schema relates users, events, tiers and bookings with foreign keys, unique booking references, status and quantity checks, and `CHECK (sold >= 0 AND sold <= capacity)`. `MemoryRepository` remains available for fast domain and HTTP tests and returns structured clones.
 
 The existing domain functions in `src/domain/` are synchronous and operate on the `createStore()` Maps. `loadDomainStore()` loads repository snapshots and builds that expected domain shape, including event tier IDs, booking-reference lookup maps and empty waitlist queues. Services call the domain functions, then save entities changed by a use case through the injected repository. The shared `validation.js` is the authoritative source for required text, dates, integer values, quantities, sold-out checks and available-seat calculation. Availability subtracts both sold seats and seats reserved for waitlist offers.
 
@@ -77,7 +84,9 @@ The summary shape is produced by `listEventSummaries()` and is shared by event s
 
 ## Bookings and mock payment
 
-`bookingService` coordinates domain booking rules, state transitions and repository writes. Booking creation checks that the tier belongs to a published event, validates the requested quantity through the domain rules, reserves seats by increasing sold inventory, and stores the pending booking. Prices and amounts are integer cents.
+`bookingService` coordinates domain booking rules, state transitions and repository writes. Booking creation checks that the tier belongs to a published event, validates the requested quantity through the domain rules, reserves seats by increasing sold inventory, and stores the pending booking. Prices and amounts are integer cents. In this Stage 1 of Build 5, the service still loads a snapshot, checks inventory in JavaScript, and writes the resulting sold count; the atomic conditional update is intentionally not implemented yet.
+
+The isolated oversell demo starts with one seat remaining, then invokes 50 booking-service requests using `Promise.all`. Each request can load the same pre-booking snapshot before any request writes, so each local domain store can approve the seat and insert a booking. The `sold <= capacity` CHECK remains enabled: the stale writes set the inventory counter to capacity, while the sum of booking quantities can exceed capacity. That is a booking/inventory consistency bug, not a CHECK constraint failure or a proper `SOLD_OUT` response. `Promise.all` starts the asynchronous service calls together; it does not promise parallel SQLite execution.
 
 Viewing a booking uses the repository's reference lookup, checks that the requesting `x-user-id` matches the booking owner, then reads the related ticket tier and event through the injected repository. The response includes an allowlisted set of booking, event, and tier fields; it does not expose payment tokens or card details. The view is read-only and returns pending, paid, and cancelled bookings without changing their state.
 
