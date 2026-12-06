@@ -1,73 +1,96 @@
-# Build 3 Architecture
+# Build 4 Architecture
 
-## Application layers
+Build 4 is a plain JavaScript ES-module application running on Node.js. The API uses an in-memory repository: all application data is lost when the server stops. The Node server and API have no npm runtime dependencies; the Scalar documentation page loads its API-reference module from a CDN.
+
+## Project structure
+
+```text
+src/
+  config.js                         validates the server port
+  server.js                         constructs dependencies and starts the server
+  domain/
+    bookingStateMachine.js          allowed booking status transitions
+    errors.js                       DomainError type and error codes
+    eventSearch.js                  event filters, search and sorting composition
+    ids.js                          event, tier, booking IDs and references
+    inventory.js                    events, tiers, bookings, summaries and waitlists
+    sorting.js                      stable merge sort
+    validation.js                   shared text, date, quantity and inventory rules
+    waitlistQueue.js                 FIFO linked-list queue
+  http/
+    apiRoutes.js                    route registration and request translation
+    app.js                          HTTP parsing, routing, static files and errors
+    router.js                       route matching and registration metadata
+    openapi.js                      OpenAPI 3.1 document
+    async.mjs                       standalone async/await example
+  lib/
+    mockPaymentGateway.js            success/decline simulation using mock tokens
+  repositories/
+    memory.js                       asynchronous Map-backed data access
+  services/
+    bookingService.js               booking, payment and cancellation use cases
+    domainStore.js                  adapts repository snapshots for domain rules
+    eventService.js                 event use cases and event visibility
+
+test/                               node:test domain, HTTP, API and OpenAPI tests
+public/
+  index.html                        minimal static page
+  docs.html                         Scalar API reference client
+```
+
+## Request flow
 
 ```mermaid
-flowchart TD
-  Browser --> Routes
+flowchart LR
+  Client --> App[HTTP app]
+  App --> Router
+  Router --> Routes[API route handlers]
   Routes --> Services
-  Services --> DomainRules
-  Services --> Repositories
-  Repositories --> Database
+  Services --> Domain[Domain rules]
+  Services --> Repository[MemoryRepository]
+  Repository --> Maps[(In-memory Maps)]
+  App --> Static[Static-file handler]
+  Scalar[Scalar docs page] -->|GET /openapi.json| App
 ```
 
-- **Routes/HTTP** may translate HTTP requests and responses and call services; they may not contain business rules or access storage directly.
-- **Services** may coordinate domain rules and repositories; they may not depend on HTTP details or presentation code.
-- **Domain rules** may validate and transform domain data; they may not perform HTTP, file or database I/O.
-- **Repositories/data** may read and write persistence; they may not call routes or contain user-facing request handling.
+`server.js` creates one `MemoryRepository`, injects it into `eventService` and `bookingService`, injects the mock payment gateway into the booking service, and passes those services to `createApp()`. The HTTP app uses the existing `Router`; `apiRoutes.js` registers handlers that extract path parameters, request bodies and caller identity, invoke services, and choose HTTP success statuses. Business rules remain in services and `src/domain/`, not in route handlers.
 
-## Data model
+`Router.routes` exposes read-only copies of registered method/path pairs. The OpenAPI test compares this metadata to the documented methods and paths so additions or removals cannot silently drift from the API reference.
 
-```mermaid
-erDiagram
-  USERS ||--o{ EVENTS : organizes
-  EVENTS ||--o{ TICKET_TIERS : offers
-  USERS ||--o{ BOOKINGS : makes
-  TICKET_TIERS ||--o{ BOOKINGS : reserves
-  USERS {
-    string id PK
-    string name
-    string email
-  }
-  EVENTS {
-    string id PK
-    string organizer_id FK
-    string title
-    string city
-    datetime starts_at
-    string status
-  }
-  TICKET_TIERS {
-    string id PK
-    string event_id FK
-    string name
-    integer price_cents
-    integer capacity
-    integer sold
-  }
-  BOOKINGS {
-    string id PK
-    string user_id FK
-    string tier_id FK
-    integer quantity
-    integer amount_cents
-    string status
-  }
-```
+## Repository and domain boundary
 
-Prices and booking amounts are integer minor currency units, never decimal currency values.
+`MemoryRepository` stores events, ticket tiers and bookings in private `Map` instances. Booking references have a separate map to locate their booking. Repository methods are asynchronous and return structured clones, so callers work with snapshots rather than mutating repository state accidentally. The repository handles reads and writes only; it does not decide whether an event can be published or a booking can be paid.
 
-## Booking life cycle
+The existing domain functions in `src/domain/` are synchronous and operate on the `createStore()` Maps. `loadDomainStore()` loads repository snapshots and builds that expected domain shape, including event tier IDs, booking-reference lookup maps and empty waitlist queues. Services call the domain functions, then save entities changed by a use case through the injected repository. The shared `validation.js` is the authoritative source for required text, dates, integer values, quantities, sold-out checks and available-seat calculation. Availability subtracts both sold seats and seats reserved for waitlist offers.
 
-```mermaid
-stateDiagram-v2
-  [*] --> pending
-  pending --> paid
-  pending --> cancelled
-  paid --> checked_in
-  paid --> refunded
-  paid --> cancelled
-  cancelled --> [*]
-  refunded --> [*]
-  checked_in --> [*]
-```
+## Events
+
+`eventService` coordinates event rules and repository access:
+
+- Create builds a draft event. The `x-user-id` on the request is passed as its `organizerId`.
+- Add-tier and publish operations verify that the caller owns the event before invoking the corresponding domain rule and saving changes.
+- Unpublish verifies ownership and requires the event to be published. The domain rule changes its status to `draft`; the event fields and ticket tiers are retained.
+- List search returns published event summaries and delegates filtering and sorting to `eventSearch.js`.
+- View returns a complete summary with ticket tiers, prices, capacity, sold and reserved quantities, and available seats. Published events are public. Draft events are visible only when the optional `x-user-id` matches their organizer; otherwise the service returns `NOT_FOUND`.
+
+The summary shape is produced by `listEventSummaries()` and is shared by event search and single-event retrieval. This avoids separate tier or inventory calculations for the view endpoint.
+
+## Bookings and mock payment
+
+`bookingService` coordinates domain booking rules, state transitions and repository writes. Booking creation checks that the tier belongs to a published event, validates the requested quantity through the domain rules, reserves seats by increasing sold inventory, and stores the pending booking. Prices and amounts are integer cents.
+
+Viewing a booking uses the repository's reference lookup, checks that the requesting `x-user-id` matches the booking owner, then reads the related ticket tier and event through the injected repository. The response includes an allowlisted set of booking, event, and tier fields; it does not expose payment tokens or card details. The view is read-only and returns pending, paid, and cancelled bookings without changing their state.
+
+Payment first finds the booking and checks that its `userId` matches `x-user-id`. `bookingStateMachine.js` permits the transition from pending to paid. The injected mock gateway accepts only `mock-success` and `mock-decline`; it receives no card number. A decline leaves the booking pending, and invalid or repeated transitions are rejected. Cancellation is limited to the owner’s pending booking and releases its sold seats through the domain inventory rule.
+
+## Caller identity and visibility
+
+This build uses the `x-user-id` header as a temporary caller identity until Build 7 authentication is implemented. It is not a login system or a secure identity provider. Event writes are restricted to the matching organizer ID; booking payment and cancellation are restricted to the matching attendee ID. Event list search and published event views are public. A draft can be viewed only by its organizer.
+
+## HTTP errors
+
+Domain and request failures use the JSON envelope `{ "error": { "code": "...", "message": "..." } }`. The HTTP app maps known codes to statuses, including validation and malformed JSON to 400, missing resources to 404, missing caller identity to 401, ownership failures to 403, payment declines to 402, and invalid states or sold-out inventory to 409. Unexpected errors are logged server-side and return a generic 500 response without a stack trace.
+
+## OpenAPI and Scalar
+
+`src/http/openapi.js` exports the OpenAPI 3.1 document. `createApp()` registers `GET /openapi.json` on the existing Router and serializes that document as JSON. `public/docs.html` loads Scalar's API Reference ESM client and points it at the same-origin `/openapi.json` endpoint. The OpenAPI consistency test compares actual Router registrations with documented operations; other tests check request/response schemas, security requirements and mock payment tokens.

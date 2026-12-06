@@ -2,11 +2,17 @@ import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DomainError } from '../services/domain/errors.js';
+import { DomainError } from '../domain/errors.js';
 import { Router } from './router.js';
+import { registerApiRoutes } from './apiRoutes.js';
+import { openApiDocument } from './openapi.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const ALLOWED_ORIGINS = new Set([
+  'https://hoppscotch.io',
+  'https://client.scalar.com',
+]);
 const MIME_TYPES = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
@@ -23,10 +29,28 @@ function writeJson(response, statusCode, body) {
   response.end(JSON.stringify(body));
 }
 
+function applyCorsHeaders(request, response) {
+  response.setHeader('Vary', 'Origin');
+  const origin = request.headers.origin;
+  if (!ALLOWED_ORIGINS.has(origin)) return;
+
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id');
+}
+
 function errorStatus(error) {
   if (error.code === 'BAD_REQUEST' || error.code === 'VALIDATION') return 400;
+  if (error.code === 'UNAUTHORIZED') return 401;
+  if (error.code === 'FORBIDDEN') return 403;
   if (error.code === 'NOT_FOUND') return 404;
   if (error.code === 'PAYLOAD_TOO_LARGE') return 413;
+  if (error.code === 'PAYMENT_DECLINED') return 402;
+  if (
+    error.code === 'SOLD_OUT' ||
+    error.code === 'INVALID_STATE' ||
+    error.code === 'INVALID_TRANSITION'
+  ) return 409;
   return 500;
 }
 
@@ -108,15 +132,36 @@ async function serveStatic(request, response, pathname, publicDir) {
   response.end(request.method === 'HEAD' ? undefined : contents);
 }
 
-export function createApp({ router = new Router(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
+export function createApp({
+  router = new Router(),
+  publicDir = DEFAULT_PUBLIC_DIR,
+  eventService,
+  bookingService,
+} = {}) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
+  }
+  if (eventService || bookingService) {
+    if (!eventService || !bookingService) {
+      throw new DomainError('VALIDATION', 'eventService and bookingService are both required');
+    }
+    registerApiRoutes(router, { eventService, bookingService });
+  }
+  if (!router.hasRoute('GET', '/openapi.json')) {
+    router.get('/openapi.json', () => openApiDocument);
   }
   if (!router.hasRoute('GET', '/health')) {
     router.get('/health', () => ({ status: 'ok' }));
   }
 
   return createServer(async (request, response) => {
+    applyCorsHeaders(request, response);
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204);
+      response.end();
+      return;
+    }
+
     try {
       const url = new URL(request.url, 'http://localhost');
       const body = await readJsonBody(request);

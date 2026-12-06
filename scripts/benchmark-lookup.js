@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { newReference } from '../src/services/domain/ids.js';
+import { newReference } from '../src/domain/ids.js';
 
 const BOOKINGS = 100_000;
 const LOOKUPS = 500;

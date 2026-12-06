@@ -1,0 +1,110 @@
+import { DomainError } from '../domain/errors.js';
+import { Router } from './router.js';
+
+export const EVENT_SEARCH_QUERY_PARAMETERS = Object.freeze([
+  { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Case-insensitive match against event title or venue.' },
+  { name: 'city', in: 'query', schema: { type: 'string' }, description: 'Case-insensitive exact city match.' },
+  { name: 'from', in: 'query', schema: { type: 'string' }, description: 'Inclusive ISO date or date-time lower bound.' },
+  { name: 'to', in: 'query', schema: { type: 'string' }, description: 'Inclusive ISO date or date-time upper bound; date-only values include the entire date.' },
+  { name: 'maxPriceCents', in: 'query', schema: { type: 'integer', minimum: 0 }, description: 'Exclude events whose cheapest tier costs more than this integer-cent amount.' },
+  { name: 'onlyAvailable', in: 'query', schema: { type: 'boolean' }, description: 'When true, exclude events with no available seats.' },
+  { name: 'sort', in: 'query', schema: { type: 'string', enum: ['date', 'price', 'availability'], default: 'date' }, description: 'Sort by event date, cheapest tier price, or available seats.' },
+]);
+
+function requireUserId(request) {
+  const value = request.headers['x-user-id'];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new DomainError('UNAUTHORIZED', 'x-user-id header is required');
+  }
+  return value.trim();
+}
+
+function optionalInteger(value) {
+  if (value === null) return undefined;
+  if (!/^\d+$/.test(value)) return Number.NaN;
+  return Number(value);
+}
+
+export function registerApiRoutes(router, { eventService, bookingService }) {
+  if (!(router instanceof Router)) {
+    throw new DomainError('VALIDATION', 'router must be a Router');
+  }
+  if (!eventService || !bookingService) {
+    throw new DomainError('VALIDATION', 'eventService and bookingService are required');
+  }
+
+  router.post('/api/events', async ({ request, body }) => ({
+    statusCode: 201,
+    body: await eventService.createEvent(body, requireUserId(request)),
+  }));
+
+  router.post('/api/events/:id/tiers', async ({ request, params, body }) => ({
+    statusCode: 201,
+    body: await eventService.addTier(params.id, body, requireUserId(request)),
+  }));
+
+  router.post('/api/events/:id/publish', async ({ request, params }) => ({
+    statusCode: 200,
+    body: await eventService.publishEvent(params.id, requireUserId(request)),
+  }));
+
+  router.post('/api/events/:id/unpublish', async ({ request, params }) => ({
+    statusCode: 200,
+    body: await eventService.unpublishEvent(params.id, requireUserId(request)),
+  }));
+
+  router.get('/api/events/:id', async ({ request, params }) => {
+    const header = request.headers['x-user-id'];
+    const userId = typeof header === 'string' ? header.trim() || undefined : undefined;
+    return eventService.viewEvent(params.id, userId);
+  });
+
+  router.get('/api/events', async ({ url }) => {
+    const queryValues = Object.fromEntries(
+      EVENT_SEARCH_QUERY_PARAMETERS.map(({ name }) => [name, url.searchParams.get(name)]),
+    );
+    const onlyAvailableValue = queryValues.onlyAvailable;
+    const criteria = {
+      q: queryValues.q ?? undefined,
+      city: queryValues.city ?? undefined,
+      from: queryValues.from ?? undefined,
+      to: queryValues.to ?? undefined,
+      maxPriceCents: optionalInteger(queryValues.maxPriceCents),
+      onlyAvailable:
+        onlyAvailableValue === null
+          ? undefined
+          : onlyAvailableValue === 'true'
+            ? true
+            : onlyAvailableValue === 'false'
+              ? false
+              : onlyAvailableValue,
+      sortBy: queryValues.sort ?? 'date',
+    };
+    return eventService.listEvents(criteria);
+  });
+
+  router.post('/api/bookings', async ({ request, body }) => ({
+    statusCode: 201,
+    body: await bookingService.createBooking(body, requireUserId(request)),
+  }));
+
+  router.get('/api/bookings/:reference', async ({ request, params }) =>
+    bookingService.viewBooking(params.reference, requireUserId(request)),
+  );
+
+  router.post('/api/bookings/:reference/pay', async ({ request, params, body }) => ({
+    statusCode: 200,
+    body: await bookingService.payBooking(
+      params.reference,
+      requireUserId(request),
+      body?.paymentToken,
+    ),
+  }));
+
+  router.post('/api/bookings/:reference/cancel', async ({ request, params }) => ({
+    statusCode: 200,
+    body: await bookingService.cancelBooking(params.reference, requireUserId(request)),
+  }));
+
+  return router;
+}

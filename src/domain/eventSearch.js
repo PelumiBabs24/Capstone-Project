@@ -1,5 +1,6 @@
 import { DomainError } from './errors.js';
 import { mergeSort } from './sorting.js';
+import { seatsLeft } from './validation.js';
 
 const DATE_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2}))?$/;
@@ -90,19 +91,7 @@ function cheapestPrice(summary) {
 
 function availableSeats(summary) {
   if (Array.isArray(summary.tiers)) {
-    return summary.tiers.reduce((total, tier) => {
-      if (
-        !Number.isInteger(tier.capacity) ||
-        !Number.isInteger(tier.sold) ||
-        !Number.isInteger(tier.reserved ?? 0) ||
-        tier.capacity < 0 ||
-        tier.sold < 0 ||
-        (tier.reserved ?? 0) < 0
-      ) {
-        throw new DomainError('VALIDATION', 'tier inventory must use non-negative whole numbers');
-      }
-      return total + Math.max(0, tier.capacity - tier.sold - (tier.reserved ?? 0));
-    }, 0);
+    return summary.tiers.reduce((total, tier) => total + Math.max(0, seatsLeft(tier)), 0);
   }
   if (summary.availableSeats === undefined) return 0;
   if (!Number.isInteger(summary.availableSeats) || summary.availableSeats < 0) {

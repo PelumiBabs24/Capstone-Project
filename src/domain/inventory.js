@@ -1,8 +1,17 @@
 import { DomainError } from './errors.js';
 import { newId, newReference } from './ids.js';
 import { Queue } from './waitlistQueue.js';
+import {
+  assertSeatsAvailable,
+  requireDate,
+  requireQuantity,
+  requireText,
+  requireWholeNumber,
+  seatsLeft,
+} from './validation.js';
 
-export const MAX_TICKETS_PER_BOOKING = 10;
+export { MAX_TICKETS_PER_BOOKING, seatsLeft } from './validation.js';
+
 export const WAITLIST_OFFER_TTL_MS = 15 * 60 * 1000;
 
 function validateStore(store) {
@@ -17,41 +26,6 @@ function validateStore(store) {
     !(store.activeWaitlistOfferKeys instanceof Set)
   ) {
     throw new DomainError('VALIDATION', 'A valid store is required');
-  }
-}
-
-function requireText(value, field) {
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new DomainError('VALIDATION', `${field} is required`);
-  }
-  return value.trim();
-}
-
-function requireWholeNumber(value, field, minimum = 0) {
-  if (!Number.isInteger(value) || value < minimum) {
-    throw new DomainError('VALIDATION', `${field} must be a whole number of at least ${minimum}`);
-  }
-  return value;
-}
-
-function requireQuantity(quantity) {
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_TICKETS_PER_BOOKING) {
-    throw new DomainError(
-      'VALIDATION',
-      `quantity must be a whole number between 1 and ${MAX_TICKETS_PER_BOOKING}`,
-    );
-  }
-  return quantity;
-}
-
-export function seatsLeft(tier) {
-  validateStoreHolder(tier);
-  return tier.capacity - tier.sold - (tier.reserved ?? 0);
-}
-
-function validateStoreHolder(value) {
-  if (!value || typeof value !== 'object') {
-    throw new DomainError('VALIDATION', 'A valid ticket tier is required');
   }
 }
 
@@ -95,7 +69,7 @@ export function createEvent(store, input = {}) {
   if (typeof input.startsAt !== 'string') {
     throw new DomainError('VALIDATION', 'startsAt must be a valid date');
   }
-  const date = parseEventDate(input.startsAt);
+  const startsAt = requireDate(input.startsAt, 'startsAt');
   if (input.venue !== undefined && typeof input.venue !== 'string') {
     throw new DomainError('VALIDATION', 'venue must be text');
   }
@@ -106,36 +80,12 @@ export function createEvent(store, input = {}) {
     title,
     city,
     venue: typeof input.venue === 'string' ? input.venue.trim() : '',
-    startsAt: date.toISOString(),
+    startsAt,
     status: 'draft',
     tierIds: [],
   };
   store.events.set(event.id, event);
   return event;
-}
-
-function parseEventDate(value) {
-  if (typeof value !== 'string') {
-    throw new DomainError('VALIDATION', 'startsAt must be a valid ISO date');
-  }
-  const match =
-    /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(
-      value,
-    );
-  const date = new Date(value);
-  if (!match || Number.isNaN(date.getTime())) {
-    throw new DomainError('VALIDATION', 'startsAt must be a valid ISO date');
-  }
-  const [, yearText, monthText, dayText] = match;
-  const calendarDate = new Date(Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText)));
-  if (
-    calendarDate.getUTCFullYear() !== Number(yearText) ||
-    calendarDate.getUTCMonth() !== Number(monthText) - 1 ||
-    calendarDate.getUTCDate() !== Number(dayText)
-  ) {
-    throw new DomainError('VALIDATION', 'startsAt must be a real ISO date');
-  }
-  return date;
 }
 
 export function publishEvent(store, eventId) {
@@ -224,15 +174,7 @@ export function bookTickets(store, tierId, userId, quantity) {
   requireText(userId, 'userId');
   requireQuantity(quantity);
 
-  const available = seatsLeft(tier);
-  if (available < quantity) {
-    throw new DomainError(
-      'SOLD_OUT',
-      available === 0 ? `${tier.name} is sold out` : `Only ${available} ticket(s) left in ${tier.name}`,
-      { seatsLeft: available },
-    );
-  }
-
+  assertSeatsAvailable(tier, quantity);
   tier.sold += quantity;
 
   let reference;
