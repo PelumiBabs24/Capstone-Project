@@ -1,4 +1,4 @@
-import { DomainError } from './services/domain/errors.js';
+import { DomainError } from './domain/errors.js';
 
 function readPort(value) {
   if (value === undefined || value === '') return 3000;

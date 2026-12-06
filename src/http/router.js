@@ -1,4 +1,4 @@
-import { DomainError } from '../services/domain/errors.js';
+import { DomainError } from '../domain/errors.js';
 
 function splitPath(path) {
   if (typeof path !== 'string' || !path.startsWith('/')) {
@@ -9,6 +9,10 @@ function splitPath(path) {
 
 export class Router {
   #routes = [];
+
+  get routes() {
+    return this.#routes.map(({ method, path }) => ({ method, path }));
+  }
 
   add(method, path, handler) {
     if (typeof method !== 'string' || method.trim() === '') {

@@ -24,6 +24,83 @@ test('GET /health responds over HTTP with the health payload', async () => {
   });
 });
 
+test('allowed Hoppscotch origin receives CORS headers on normal and error responses', async () => {
+  const router = new Router();
+  router.get('/api/ok', () => ({ status: 'ok' }));
+  const server = createApp({ router });
+  await withServer(server, async (baseUrl) => {
+    const success = await fetch(`${baseUrl}/api/ok`, {
+      headers: { origin: 'https://hoppscotch.io' },
+    });
+    assert.equal(success.status, 200);
+    assert.deepEqual(await success.json(), { status: 'ok' });
+    assert.equal(success.headers.get('access-control-allow-origin'), 'https://hoppscotch.io');
+    assert.equal(success.headers.get('vary'), 'Origin');
+    assert.equal(success.headers.get('access-control-allow-credentials'), null);
+
+    const error = await fetch(`${baseUrl}/api/missing`, {
+      headers: { origin: 'https://hoppscotch.io' },
+    });
+    assert.equal(error.status, 404);
+    assert.equal(error.headers.get('access-control-allow-origin'), 'https://hoppscotch.io');
+    assert.equal(error.headers.get('vary'), 'Origin');
+    assert.deepEqual((await error.json()).error, {
+      code: 'NOT_FOUND',
+      message: 'API route not found',
+    });
+  });
+});
+
+test('Scalar API Client origin receives its matching CORS headers', async () => {
+  const server = createApp();
+  await withServer(server, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/health`, {
+      headers: { origin: 'https://client.scalar.com' },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://client.scalar.com');
+    assert.equal(response.headers.get('vary'), 'Origin');
+    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, x-user-id');
+    assert.equal(response.headers.get('access-control-allow-credentials'), null);
+  });
+});
+
+test('unapproved origins do not receive Access-Control-Allow-Origin', async () => {
+  const server = createApp();
+  await withServer(server, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/health`, {
+      headers: { origin: 'https://example.com' },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('access-control-allow-origin'), null);
+    assert.equal(response.headers.get('vary'), 'Origin');
+  });
+});
+
+test('OPTIONS preflight returns 204 with only the configured methods and headers', async () => {
+  const server = createApp();
+  await withServer(server, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/events`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://hoppscotch.io',
+        'content-type': 'application/json',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-user-id',
+      },
+      body: '{invalid-json',
+    });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://hoppscotch.io');
+    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, x-user-id');
+    assert.equal(response.headers.get('vary'), 'Origin');
+    assert.equal(response.headers.get('access-control-allow-credentials'), null);
+    assert.equal(await response.text(), '');
+  });
+});
+
 test('createApp preserves a supplied health route', async () => {
   const router = new Router();
   router.get('/health', () => ({ status: 'custom-ok' }));

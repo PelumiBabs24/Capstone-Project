@@ -139,3 +139,31 @@ Architecture documentation (`docs/architecture.md`): Changed `EVENTS ||--|{ TICK
 Testing and verification during the Build 3 review before merging PR #4:
 - `node --test test/bookingStateMachine.test.js`: 3 passed, 0 failed.
 - `npm test`: 42 passed, 0 failed.
+
+Build 4
+
+Prompt: Build the in-memory REST API using the existing HTTP foundation and domain modules, with injected repository/services, mock-token payments, API examples, and real-server tests.
+
+What came back: Added the Map-backed memory repository, event and booking services, mock payment gateway, API route registration, curl examples, and HTTP-level API tests. At that point, the domain modules were located in `src/services/domain/`; they were later intentionally moved to `src/domain/`. The app and server compose dependencies without adding storage or packages.
+
+What was wrong (or "nothing"): nothing. The mock gateway accepts only `mock-success` and `mock-decline`; event creation and organizer changes use the `x-user-id` as the organizer identity.
+
+Build 4 follow-up: Integrated the existing shared validation helpers into inventory and event search, preserving date-only ISO inputs and accounting for reserved waitlist seats. Added the OpenAPI 3.1 document and `/openapi.json` route, a `/docs.html` page generated from the document, and validation, route-consistency, and HTTP documentation tests. The Build 4 API description uses mock tokens only and reflects the current in-memory behavior.
+
+Build 4 event routes and architecture
+
+Prompt: Add organizer-only event unpublishing and a single-event view, document the actual Build 4 architecture, and include the routes in OpenAPI and Scalar.
+
+What came back: Reused the event domain rules and summary builder, added the two service-backed routes, documented their access rules and response examples in OpenAPI, expanded HTTP and OpenAPI tests, and replaced the historical Build 3 architecture description with the current Build 4 structure and data flow.
+
+What was wrong (or "nothing"): no unrelated implementation issue was found. Published events remain public; draft events are visible only to their organizer, which is identified by the existing `x-user-id` header. Unpublishing a draft is rejected with `INVALID_STATE`.
+
+Build 4: View a booking
+
+Prompt: Add `GET /api/bookings/:reference` so an attendee can retrieve only their own booking, including booking status and related event and ticket-tier details. Add real-server tests, OpenAPI/Scalar documentation, a curl example, and architecture notes without changing create, pay, or cancel behavior.
+
+What came back: Added a read-only service operation using the injected repository, required the existing `x-user-id` identity in the route, returned allowlisted booking/event/tier fields, and documented and tested the endpoint for pending, paid, and cancelled bookings.
+
+What was wrong (or "nothing"): Nothing found. A whitespace-only path reference returns `VALIDATION`, an unknown reference returns `NOT_FOUND`, and an owner mismatch returns `FORBIDDEN`.
+
+Verification: `npm test` passed (76 tests); the focused API and OpenAPI tests passed (22 tests); `npm run demo` and `npm run benchmark` passed. A live HTTP check confirmed the owner can view pending, paid and cancelled bookings, another user receives `403`, and create, pay and cancel still work. The OpenAPI route and Scalar page were checked over HTTP, and the rendered Scalar navigation displays `GET /api/bookings/{reference}`.
