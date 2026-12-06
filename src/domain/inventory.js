@@ -169,14 +169,7 @@ export function addTier(store, eventId, input = {}) {
   return tier;
 }
 
-export function bookTickets(store, tierId, userId, quantity) {
-  const tier = getTier(store, tierId);
-  requireText(userId, 'userId');
-  requireQuantity(quantity);
-
-  assertSeatsAvailable(tier, quantity);
-  tier.sold += quantity;
-
+function createBookingRecord(store, tier, userId, quantity) {
   let reference;
   do {
     reference = newReference();
@@ -186,13 +179,36 @@ export function bookTickets(store, tierId, userId, quantity) {
     id: newId(),
     reference,
     userId: requireText(userId, 'userId'),
-    tierId,
+    tierId: tier.id,
     quantity,
     amountCents: tier.priceCents * quantity,
     status: 'pending',
   };
+  return booking;
+}
+
+function addBookingToStore(store, booking) {
   store.bookings.set(booking.id, booking);
-  store.bookingsByReference.set(reference, booking);
+  store.bookingsByReference.set(booking.reference, booking);
+}
+
+export function prepareBooking(store, tierId, userId, quantity) {
+  const tier = getTier(store, tierId);
+  const attendeeId = requireText(userId, 'userId');
+  const ticketQuantity = requireQuantity(quantity);
+  return createBookingRecord(store, tier, attendeeId, ticketQuantity);
+}
+
+export function bookTickets(store, tierId, userId, quantity) {
+  const tier = getTier(store, tierId);
+  const attendeeId = requireText(userId, 'userId');
+  const ticketQuantity = requireQuantity(quantity);
+
+  assertSeatsAvailable(tier, ticketQuantity);
+  tier.sold += ticketQuantity;
+
+  const booking = createBookingRecord(store, tier, attendeeId, ticketQuantity);
+  addBookingToStore(store, booking);
   return booking;
 }
 

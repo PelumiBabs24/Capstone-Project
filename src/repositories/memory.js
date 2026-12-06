@@ -1,3 +1,6 @@
+import { DomainError } from '../domain/errors.js';
+import { seatsLeft, soldOutError } from '../domain/validation.js';
+
 function copy(value) {
   return structuredClone(value);
 }
@@ -51,6 +54,19 @@ export class MemoryRepository {
     this.#bookings.set(stored.id, stored);
     this.#bookingIdsByReference.set(stored.reference, stored.id);
     return copy(stored);
+  }
+
+  async createBookingWithInventory(booking) {
+    const tier = this.#tiers.get(booking.tierId);
+    if (!tier) throw new DomainError('NOT_FOUND', 'Ticket tier not found');
+    if (seatsLeft(tier) < booking.quantity) throw soldOutError(tier);
+
+    const storedTier = copy({ ...tier, sold: tier.sold + booking.quantity });
+    const storedBooking = copy(booking);
+    this.#tiers.set(storedTier.id, storedTier);
+    this.#bookings.set(storedBooking.id, storedBooking);
+    this.#bookingIdsByReference.set(storedBooking.reference, storedBooking.id);
+    return copy(storedBooking);
   }
 
   async findBookingByReference(reference) {
