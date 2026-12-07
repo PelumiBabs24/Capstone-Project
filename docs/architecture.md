@@ -41,7 +41,14 @@ scripts/
   seed.js                           idempotently adds one sample event and tier
   oversell-demo.js                  isolated Stage 1 stale-snapshot demonstration
 public/
-  index.html                        minimal static page
+  index.html                        mock-data event browsing page
+  event.html                        individual event and mock checkout page
+  css/styles.css                    responsive frontend styles
+  js/ui.js                          safe DOM element helper and shared money formatting
+  js/mockData.js                    deterministic frontend sample events
+  js/api.js                         Promise-based mock API with backend-shaped responses
+  js/pages/home.js                  homepage filtering, sorting and card rendering
+  js/pages/event.js                 tier selection, holds, countdown and mock payment
   docs.html                         Scalar API reference client
 ```
 
