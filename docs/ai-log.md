@@ -187,3 +187,13 @@ What came back: The booking service now prepares a booking without relying on st
 What was wrong (or "nothing"): The first focused run exposed a missing `tierId` assignment in the new domain booking-record helper; I corrected it before proceeding. No double-check or JavaScript lock is used for SQLite reservation. A JavaScript lock only coordinates callers sharing that one process and disappears across processes; a separate read/check followed by a write lets competing requests observe the same seat before either reserves it.
 
 Verification: `npm test` passed (82 tests); `node --test test/oversell.test.js` passed (2 tests). The final `npm run oversell` reported 1 successful booking, 49 `SOLD_OUT` failures, 1 newly booked seat, zero SQLite CHECK errors, and zero overbooked booking rows (50 existing plus the winner for capacity 50). Before the fix, the Stage 1 run reported 50 successes and 49 overbooked rows. `npm run demo` and `npm run benchmark` passed after the final code changes.
+
+Build 6: Mock-data frontend
+
+Prompt: Replace the starter frontend with the required mock-data homepage and event/checkout pages. Use ES modules, a reusable safe DOM helper, backend-compatible mock API shapes, a 10-minute seat hold, mock success/decline payments, responsive styling, documentation and focused tests. Preserve `public/docs.html`, seeded price changes and the existing backend.
+
+What came back: Added `public/event.html`, `public/css/styles.css`, `public/js/ui.js`, `public/js/mockData.js`, `public/js/api.js`, `public/js/pages/home.js`, and `public/js/pages/event.js`. The homepage now loads mock event summaries, exposes text, city, maximum-price and sort controls, and links to individual event pages. The event page shows tiers and seats, validates 1–10 quantities, holds seats in memory, shows a live countdown, and handles both mock payment outcomes. The `el()` helper uses DOM nodes and `textContent` rather than `innerHTML`; no frontend JavaScript uses `fetch()`.
+
+Added mock API tests for filtering, sorting, detail shapes, sold-out tiers, quantity validation, successful and declined payments, retry behavior and one-time hold release. Added `docs/user-stories.md`, updated `README.md`, and preserved the existing seeded Lagos General tier price correction.
+
+What was wrong (or "nothing"): The starter homepage and modal implementation were replaced rather than retained as unused or duplicate frontend code. The mock 10-minute hold is an explicitly in-memory frontend simulation; it is not presented as existing production API behavior.

@@ -1,14 +1,51 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Event Ticketing</title>
-  </head>
-  <body>
-    <main>
-      <h1>Event Ticketing</h1>
-      <p>The Build 3 server is running.</p>
-    </main>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Discover events and book tickets">
+  <title>Ticketly — Discover events</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Ticket<span>ly</span></a>
+    <nav aria-label="Primary navigation">
+      <a class="btn-outline hide-mobile" href="/docs.html">API</a>
+      <button class="btn" type="button">Sign in</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Find your next Event Ticketing experience</h1>
+        <p>Discover meetups, concerts, conferences and more.</p>
+      </div>
+    </section>
+
+    <form class="filters" id="filters" role="search">
+      <label for="search"><span>Search</span><input id="search" name="search" type="search" placeholder="Search events or venues"></label>
+      <label for="city"><span>City</span><select id="city" name="city"><option value="">All cities</option></select></label>
+<label for="max-price">
+  <span>Maximum price (₦)</span>
+  <input
+    id="max-price"
+    name="maxPrice"
+    type="number"
+    min="0"
+    step="0.01"
+    placeholder="e.g. 5000"
+  >
+</label>
+      <label for="sort"><span>Sort</span><select id="sort" name="sort"><option value="date">Soonest</option><option value="price">Lowest price</option><option value="availability">Most available</option></select></label>
+      <button class="btn" type="submit">Filter</button>
+    </form>
+   <p class="status-message" id="status-message" role="status" aria-live="polite"></p>
+
+    <section class="grid" id="event-grid" aria-live="polite"></section>
+  </main>
+
+  <script type="module" src="/js/pages/home.js"></script>
+</body>
 </html>

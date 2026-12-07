@@ -1,0 +1,67 @@
+export const MOCK_EVENTS = Object.freeze([
+  Object.freeze({
+    id: 'lagos-tech-meetup',
+    organizerId: 'seed-organizer',
+    title: 'Lagos Tech Meetup',
+    city: 'Lagos',
+    venue: 'Yaba Hub',
+    startsAt: '2027-06-15T17:00:00.000Z',
+    status: 'published',
+    tiers: Object.freeze([
+      Object.freeze({ id: 'lagos-general', eventId: 'lagos-tech-meetup', name: 'General', priceCents: 500000, capacity: 50, sold: 0, reserved: 0 }),
+      Object.freeze({ id: 'lagos-vip', eventId: 'lagos-tech-meetup', name: 'VIP', priceCents: 850000, capacity: 12, sold: 12, reserved: 0 }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'abuja-product-summit',
+    organizerId: 'organizer-abuja',
+    title: 'Abuja Product Summit',
+    city: 'Abuja',
+    venue: 'National Innovation Arena',
+    startsAt: '2027-08-20T09:30:00.000Z',
+    status: 'published',
+    tiers: Object.freeze([
+      Object.freeze({ id: 'abuja-standard', eventId: 'abuja-product-summit', name: 'Standard', priceCents: 300000, capacity: 80, sold: 18, reserved: 0 }),
+      Object.freeze({ id: 'abuja-premium', eventId: 'abuja-product-summit', name: 'Premium', priceCents: 650000, capacity: 30, sold: 3, reserved: 0 }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'port-harcourt-music-night',
+    organizerId: 'organizer-ph',
+    title: 'Port Harcourt Music Night',
+    city: 'Port Harcourt',
+    venue: 'Garden City Amphitheatre',
+    startsAt: '2027-07-03T19:00:00.000Z',
+    status: 'published',
+    tiers: Object.freeze([
+      Object.freeze({ id: 'ph-regular', eventId: 'port-harcourt-music-night', name: 'Regular', priceCents: 180000, capacity: 100, sold: 63, reserved: 0 }),
+      Object.freeze({ id: 'ph-vip', eventId: 'port-harcourt-music-night', name: 'Backstage VIP', priceCents: 1200000, capacity: 20, sold: 20, reserved: 0 }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'ibadan-creatives-festival',
+    organizerId: 'organizer-ibadan',
+    title: 'Ibadan Creatives Festival',
+    city: 'Ibadan',
+    venue: 'Culture House',
+    startsAt: '2027-09-11T12:00:00.000Z',
+    status: 'published',
+    tiers: Object.freeze([
+      Object.freeze({ id: 'ibadan-day', eventId: 'ibadan-creatives-festival', name: 'Day Pass', priceCents: 220000, capacity: 150, sold: 90, reserved: 0 }),
+      Object.freeze({ id: 'ibadan-workshop', eventId: 'ibadan-creatives-festival', name: 'Workshop Pass', priceCents: 450000, capacity: 40, sold: 7, reserved: 0 }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'enugu-cloud-conference',
+    organizerId: 'organizer-enugu',
+    title: 'Enugu Cloud Conference',
+    city: 'Enugu',
+    venue: 'Coal City Convention Centre',
+    startsAt: '2027-10-22T08:00:00.000Z',
+    status: 'published',
+    tiers: Object.freeze([
+      Object.freeze({ id: 'enugu-student', eventId: 'enugu-cloud-conference', name: 'Student', priceCents: 120000, capacity: 60, sold: 22, reserved: 0 }),
+      Object.freeze({ id: 'enugu-professional', eventId: 'enugu-cloud-conference', name: 'Professional', priceCents: 720000, capacity: 100, sold: 100, reserved: 0 }),
+    ]),
+  }),
+]);
