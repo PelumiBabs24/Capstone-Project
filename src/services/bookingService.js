@@ -64,6 +64,12 @@ export function createBookingService(repository, paymentGateway) {
       };
     },
 
+    async listBookings(userId) {
+      const bookings = (await repository.listBookings())
+        .filter((booking) => booking.userId === userId);
+      return Promise.all(bookings.map((booking) => this.viewBooking(booking.reference, userId)));
+    },
+
     async payBooking(reference, userId, paymentToken) {
       const booking = await repository.findBookingByReference(reference);
       if (!booking) throw new DomainError('NOT_FOUND', 'Booking not found');

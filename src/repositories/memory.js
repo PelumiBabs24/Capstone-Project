@@ -6,10 +6,33 @@ function copy(value) {
 }
 
 export class MemoryRepository {
+  #users = new Map();
+  #userIdsByEmail = new Map();
   #events = new Map();
   #tiers = new Map();
   #bookings = new Map();
   #bookingIdsByReference = new Map();
+
+  async createUser(user) {
+    if (this.#userIdsByEmail.has(user.email)) {
+      throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+    }
+    const stored = copy(user);
+    this.#users.set(stored.id, stored);
+    this.#userIdsByEmail.set(stored.email, stored.id);
+    return { id: stored.id, email: stored.email, role: stored.role };
+  }
+
+  async findUserByEmail(email) {
+    const id = this.#userIdsByEmail.get(email);
+    const user = id === undefined ? undefined : this.#users.get(id);
+    return user ? copy(user) : undefined;
+  }
+
+  async findUserById(id) {
+    const user = this.#users.get(id);
+    return user ? { id: user.id, email: user.email, role: user.role } : undefined;
+  }
 
   async createEvent(event) {
     this.#events.set(event.id, copy(event));
