@@ -61,7 +61,7 @@ test('Scalar API Client origin receives its matching CORS headers', async () => 
     assert.equal(response.headers.get('access-control-allow-origin'), 'https://client.scalar.com');
     assert.equal(response.headers.get('vary'), 'Origin');
     assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
-    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, x-user-id');
+    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, Authorization');
     assert.equal(response.headers.get('access-control-allow-credentials'), null);
   });
 });
@@ -87,14 +87,14 @@ test('OPTIONS preflight returns 204 with only the configured methods and headers
         origin: 'https://hoppscotch.io',
         'content-type': 'application/json',
         'access-control-request-method': 'POST',
-        'access-control-request-headers': 'content-type,x-user-id',
+        'access-control-request-headers': 'content-type,authorization',
       },
       body: '{invalid-json',
     });
     assert.equal(response.status, 204);
     assert.equal(response.headers.get('access-control-allow-origin'), 'https://hoppscotch.io');
     assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
-    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, x-user-id');
+    assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, Authorization');
     assert.equal(response.headers.get('vary'), 'Origin');
     assert.equal(response.headers.get('access-control-allow-credentials'), null);
     assert.equal(await response.text(), '');

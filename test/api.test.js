@@ -5,12 +5,18 @@ import { MemoryRepository } from '../src/repositories/memory.js';
 import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
+import { createAuthService } from '../src/services/authService.js';
+import { signToken } from '../src/lib/token.js';
+
+const TEST_SECRET = 'build-seven-test-secret-0123456789abcdef';
+process.env.AUTH_SECRET = TEST_SECRET;
 
 async function withApiServer(run) {
   const repository = new MemoryRepository();
   const server = createApp({
     eventService: createEventService(repository),
     bookingService: createBookingService(repository, createMockPaymentGateway()),
+    authService: createAuthService(repository),
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -25,7 +31,10 @@ async function withApiServer(run) {
 
 async function call(baseUrl, pathname, { method = 'GET', userId, body } = {}) {
   const headers = {};
-  if (userId) headers['x-user-id'] = userId;
+  if (userId) {
+    const role = userId.startsWith('organizer-') ? 'organizer' : 'attendee';
+    headers.authorization = `Bearer ${signToken({ id: userId, role }, { secret: TEST_SECRET })}`;
+  }
   if (body !== undefined) headers['content-type'] = 'application/json';
   return fetch(`${baseUrl}${pathname}`, {
     method,
@@ -109,7 +118,7 @@ test('event endpoints return validation, missing-resource, and ownership errors'
       body: { title: 'No organizer' },
     });
     assert.equal(missingIdentity.status, 401);
-    assert.equal((await missingIdentity.json()).error.code, 'UNAUTHORIZED');
+    assert.equal((await missingIdentity.json()).error.code, 'UNAUTHENTICATED');
 
     const invalidEvent = await call(baseUrl, '/api/events', {
       method: 'POST',
@@ -179,7 +188,7 @@ test('unpublish rejects other organizers and unknown event IDs', async () => {
       method: 'POST',
     });
     assert.equal(unauthenticated.status, 401);
-    assert.equal((await unauthenticated.json()).error.code, 'UNAUTHORIZED');
+    assert.equal((await unauthenticated.json()).error.code, 'UNAUTHENTICATED');
 
     const forbidden = await call(baseUrl, `/api/events/${event.id}/unpublish`, {
       method: 'POST',
@@ -379,7 +388,7 @@ test('view booking requires identity and prevents access by other users', async 
 
     const missingIdentity = await call(baseUrl, `/api/bookings/${booking.reference}`);
     assert.equal(missingIdentity.status, 401);
-    assert.equal((await missingIdentity.json()).error.code, 'UNAUTHORIZED');
+    assert.equal((await missingIdentity.json()).error.code, 'UNAUTHENTICATED');
 
     const otherAttendee = await call(baseUrl, `/api/bookings/${booking.reference}`, {
       userId: 'attendee-2',

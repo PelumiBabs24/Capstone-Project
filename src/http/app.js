@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { Router } from './router.js';
 import { registerApiRoutes } from './apiRoutes.js';
+import { registerAuthRoutes } from '../routes/auth.js';
 import { openApiDocument } from './openapi.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -36,12 +37,16 @@ function applyCorsHeaders(request, response) {
 
   response.setHeader('Access-Control-Allow-Origin', origin);
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 
 function errorStatus(error) {
   if (error.code === 'BAD_REQUEST' || error.code === 'VALIDATION') return 400;
-  if (error.code === 'UNAUTHORIZED') return 401;
+  if (
+    error.code === 'UNAUTHENTICATED' ||
+    error.code === 'INVALID_CREDENTIALS'
+  ) return 401;
+  if (error.code === 'EMAIL_TAKEN') return 409;
   if (error.code === 'FORBIDDEN') return 403;
   if (error.code === 'NOT_FOUND') return 404;
   if (error.code === 'PAYLOAD_TOO_LARGE') return 413;
@@ -137,6 +142,7 @@ export function createApp({
   publicDir = DEFAULT_PUBLIC_DIR,
   eventService,
   bookingService,
+  authService,
 } = {}) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
@@ -147,6 +153,7 @@ export function createApp({
     }
     registerApiRoutes(router, { eventService, bookingService });
   }
+  if (authService) registerAuthRoutes(router, authService);
   if (!router.hasRoute('GET', '/openapi.json')) {
     router.get('/openapi.json', () => openApiDocument);
   }

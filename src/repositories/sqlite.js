@@ -45,9 +45,45 @@ function mapBooking(row) {
   };
 }
 
+function mapSafeUser(row) {
+  return row ? { id: row.id, email: row.email, role: row.role } : undefined;
+}
+
 export class SqliteRepository {
   constructor(database) {
     this.database = database;
+  }
+
+  async createUser(user) {
+    try {
+      this.database.prepare(`
+        INSERT INTO users (id, email, password_hash, role)
+        VALUES (?, ?, ?, ?)
+      `).run(user.id, user.email, user.passwordHash, user.role);
+    } catch (error) {
+      if (/UNIQUE constraint failed: users\.email/.test(error.message)) {
+        throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+      }
+      throw error;
+    }
+    return mapSafeUser(this.database.prepare(
+      'SELECT id, email, role FROM users WHERE id = ?',
+    ).get(user.id));
+  }
+
+  async findUserByEmail(email) {
+    const row = this.database.prepare(
+      'SELECT id, email, password_hash, role FROM users WHERE email = ?',
+    ).get(email);
+    return row
+      ? { id: row.id, email: row.email, passwordHash: row.password_hash, role: row.role }
+      : undefined;
+  }
+
+  async findUserById(id) {
+    return mapSafeUser(this.database.prepare(
+      'SELECT id, email, role FROM users WHERE id = ?',
+    ).get(id));
   }
 
   async createEvent(event) {

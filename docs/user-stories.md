@@ -17,8 +17,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** To keep my bookings private.
 - **Priority:** Must
 - **Target Build:** 7
-- **Backend/API:** Future Build 7 functionality: password hashing, signed tokens and authentication endpoints. Builds 1–6 do not provide authentication; existing write and ownership routes temporarily use the `x-user-id` header.
-- **Frontend:** Future Build 7 login and signup functionality. No authenticated session or login screen is implemented by Build 6.
+- **Backend/API:** Completed in Build 7 with scrypt password hashes, expiring HS256 bearer tokens, normalized unique emails and server-side role checks.
+- **Frontend:** Completed in Build 7 with login/signup, session revalidation and role-protected pages.
 - **Acceptance criteria:**
   - **Given** a new email and a password of at least 8 characters, **When** a visitor signs up, **Then** an attendee account is created, the password is stored only as a hash, and a signed token is returned.
   - **Given** an email that is already registered, **When** someone signs up with it, **Then** the request is rejected with `EMAIL_TAKEN`.
@@ -33,8 +33,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** To make it possible for people to find it.
 - **Priority:** Must
 - **Target Build:** 2 (rules), 4 (API), 7 (screen)
-- **Backend/API:** Completed in Builds 2 and 4. Event creation produces a draft event; organizer ownership currently uses the `x-user-id` header.
-- **Frontend:** Not implemented in Build 6. Future Build 7 will add an organizer screen that creates events through the real API.
+- **Backend/API:** Completed in Builds 2, 4 and 7. Event creation produces a draft event; Build 7 authenticates the organizer and enforces ownership.
+- **Frontend:** Completed in Build 7. The organizer dashboard creates and lists the authenticated organizer's draft events through the real API.
 - **Acceptance criteria:**
   - **Given** a valid organizer identity and event details, **When** the create API is called, **Then** a draft event is saved with a title, city, venue and date.
   - **Given** missing or invalid event details, **When** creation is attempted, **Then** the request is rejected and no event is saved.
@@ -48,7 +48,7 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Priority:** Must
 - **Target Build:** 2, 4, 7
 - **Backend/API:** Completed in Builds 2 and 4. Tier prices remain whole integer cents/kobo.
-- **Frontend:** Not implemented in Build 6. Future Build 7 will add organizer tier controls.
+- **Frontend:** Completed in Build 7. The organizer dashboard adds tiers through the real API with integer kobo/cents prices.
 - **Acceptance criteria:**
   - **Given** an owned draft event, **When** a tier with a valid integer price and capacity is added, **Then** the tier is saved with zero sold seats and the requested capacity.
   - **Given** an invalid price or capacity, **When** tier creation is attempted, **Then** the request is rejected.
@@ -63,7 +63,7 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Priority:** Must
 - **Target Build:** 2, 4, 7
 - **Backend/API:** Completed in Builds 2 and 4. Publishing requires at least one tier and ownership; draft events remain private to their organizer.
-- **Frontend:** Not implemented in Build 6. Future Build 7 will add publish and unpublish controls.
+- **Frontend:** Completed in Build 7. The organizer dashboard publishes and unpublishes owned events through the real API.
 - **Acceptance criteria:**
   - **Given** an owned event with at least one tier, **When** the organizer publishes it, **Then** it becomes public and appears in event listings.
   - **Given** a published event, **When** the owner unpublishes it, **Then** it returns to draft and leaves public listings.
@@ -78,7 +78,7 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Priority:** Must
 - **Target Build:** 2, 4, 6
 - **Backend/API:** Completed in Builds 2 and 4.
-- **Frontend:** Completed in Build 6 using mock data.
+- **Frontend:** Build 6 uses mock data; Build 7 also provides real API-backed discovery and search in React.
 - **Acceptance criteria:**
   - **Given** published mock events, **When** I enter a title or venue search, **Then** matching cards appear.
   - **Given** city and maximum-price controls, **When** I select or enter values, **Then** only matching events remain.
@@ -92,7 +92,7 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Priority:** Must
 - **Target Build:** 2, 4, 6
 - **Backend/API:** Completed in Builds 2, 4 and 5. Atomic SQLite booking inventory prevents overselling.
-- **Frontend:** Completed in Build 6 using mock data.
+- **Frontend:** Build 6 uses mock data; Build 7 provides real API-backed bookings and mock payment in React.
 - **Acceptance criteria:**
   - **Given** an event page, **When** I select a tier and quantity, **Then** ticket prices and total are shown.
   - **Given** quantity outside 1–10 or remaining inventory, **When** I checkout, **Then** booking is rejected.
@@ -106,7 +106,7 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Priority:** Must
 - **Target Build:** 4, 6
 - **Backend/API:** Completed in Build 4 with `mock-success` and `mock-decline`.
-- **Frontend:** Completed in Build 6 using mock data.
+- **Frontend:** Build 6 uses mock data; Build 7 provides real API-backed mock payment in React.
 - **Acceptance criteria:**
   - **Given** a valid pending mock booking, **When** I use `mock-success`, **Then** the booking becomes paid and no real charge occurs.
   - **Given** a valid pending mock booking, **When** I use `mock-decline`, **Then** an error appears and retry remains available while held.
@@ -195,8 +195,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** My booking data is private.
 - **Priority:** Must
 - **Target Build:** 7
-- **Backend/API:** Future Build 7 authentication and authorization. Builds 1–6 have temporary caller identity, and Build 6 has no booking ownership account state.
-- **Frontend:** Future Build 7 my-tickets page. Build 6 does not list attendee bookings.
+- **Backend/API:** Completed in Build 7. Bearer-token attendee identity filters booking lists and ownership checks protect individual bookings.
+- **Frontend:** Completed in Build 7. The My Tickets page lists and cancels the authenticated attendee's eligible bookings.
 - **Acceptance criteria:**
   - **Given** attendee A owns a booking, **When** attendee B requests it, **Then** the request is rejected with `FORBIDDEN`.
   - **Given** an authenticated attendee, **When** they request the booking list, **Then** only their own bookings are returned.

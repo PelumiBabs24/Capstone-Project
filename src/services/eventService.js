@@ -64,6 +64,12 @@ export function createEventService(repository) {
       );
     },
 
+    async listOrganizerEvents(organizerId) {
+      const store = await loadDomainStore(repository);
+      return listEventSummaries(store, { publishedOnly: false })
+        .filter((event) => event.organizerId === organizerId);
+    },
+
     async listEvents(criteria = {}) {
       const store = await loadDomainStore(repository);
       const summaries = listEventSummaries(store);

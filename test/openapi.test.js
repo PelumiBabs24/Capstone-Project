@@ -8,6 +8,9 @@ import { MemoryRepository } from '../src/repositories/memory.js';
 import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
+import { createAuthService } from '../src/services/authService.js';
+
+process.env.AUTH_SECRET = 'build-seven-test-secret-0123456789abcdef';
 
 function createConfiguredApp(router = new Router()) {
   const repository = new MemoryRepository();
@@ -15,6 +18,7 @@ function createConfiguredApp(router = new Router()) {
     router,
     eventService: createEventService(repository),
     bookingService: createBookingService(repository, createMockPaymentGateway()),
+    authService: createAuthService(repository),
   });
 }
 
@@ -30,14 +34,13 @@ function documentedOperations(document) {
   );
 }
 
-test('OpenAPI document identifies the Build 4 API and current project version', () => {
+test('OpenAPI document identifies the Build 7 API and current project version', () => {
   assert.equal(openApiDocument.openapi, '3.1.0');
   assert.equal(openApiDocument.info.title, 'Event Ticketing API');
   assert.equal(openApiDocument.info.version, '1.0.0');
-  assert.match(openApiDocument.info.description, /Build 4/);
-  assert.match(openApiDocument.info.description, /in memory/i);
-  assert.match(openApiDocument.info.description, /lost when the server restarts/i);
-  assert.match(openApiDocument.info.description, /x-user-id/);
+  assert.match(openApiDocument.info.description, /Build 7/);
+  assert.match(openApiDocument.info.description, /SQLite persists/i);
+  assert.match(openApiDocument.info.description, /bearer tokens/i);
   assert.match(openApiDocument.info.description, /mock payment tokens/i);
   assert.match(openApiDocument.info.description, /does not receive real card numbers/i);
   assert.match(openApiDocument.info.description, /whole integers/i);
@@ -59,27 +62,34 @@ test('OpenAPI paths and methods exactly match the actual Router registrations', 
   assert.ok(documented.includes('POST /api/events/{id}/unpublish'));
   assert.ok(documented.includes('GET /api/bookings/{reference}'));
   assert.ok(documented.includes('POST /api/bookings/{reference}/pay'));
+  assert.ok(documented.includes('POST /api/auth/signup'));
+  assert.ok(documented.includes('POST /api/auth/login'));
+  assert.ok(documented.includes('GET /api/auth/me'));
+  assert.ok(documented.includes('GET /api/bookings'));
+  assert.ok(documented.includes('GET /api/my/events'));
   assert.ok(documented.every((operation) => !operation.includes('/:')));
 });
 
-test('user identity security applies only to endpoints that require the header', () => {
-  assert.deepEqual(openApiDocument.components.securitySchemes.UserIdHeader, {
-    type: 'apiKey',
-    in: 'header',
-    name: 'x-user-id',
-    description: 'Identifies the caller until Build 7 authentication is implemented.',
+test('bearer identity security applies to protected endpoints while discovery remains public', () => {
+  assert.deepEqual(openApiDocument.components.securitySchemes.BearerAuth, {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'JWT',
+    description: 'Signed HS256 bearer token. Roles and identity are verified by the server.',
   });
 
   for (const [path, methods] of Object.entries(openApiDocument.paths)) {
     for (const operation of Object.values(methods)) {
-      if (path === '/api/events' && operation.tags.includes('Events') && operation.summary === 'Search published events') {
+      if (
+        (path === '/api/events' && operation.summary === 'Search published events') ||
+        path === '/api/auth/signup' ||
+        path === '/api/auth/login'
+      ) {
         assert.equal(operation.security, undefined);
       } else if (path === '/api/events/{id}') {
-        assert.equal(operation.security, undefined);
-        const ownerHeader = operation.parameters.find(({ name }) => name === 'x-user-id');
-        assert.equal(ownerHeader.required, false);
+        assert.deepEqual(operation.security, [{ BearerAuth: [] }, {}]);
       } else if (path.startsWith('/api/')) {
-        assert.deepEqual(operation.security, [{ UserIdHeader: [] }]);
+        assert.deepEqual(operation.security, [{ BearerAuth: [] }]);
       }
     }
   }
@@ -96,7 +106,7 @@ test('user identity security applies only to endpoints that require the header',
   assert.equal(viewEvent.responses['404'].content['application/json'].schema.$ref, '#/components/schemas/Error');
 
   const unpublishEvent = openApiDocument.paths['/api/events/{id}/unpublish'].post;
-  assert.deepEqual(unpublishEvent.security, [{ UserIdHeader: [] }]);
+  assert.deepEqual(unpublishEvent.security, [{ BearerAuth: [] }]);
   assert.equal(unpublishEvent.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/Event');
   assert.equal(unpublishEvent.responses['403'].content['application/json'].schema.$ref, '#/components/schemas/Error');
   assert.equal(unpublishEvent.responses['409'].content['application/json'].schema.$ref, '#/components/schemas/Error');
@@ -124,12 +134,11 @@ test('payment schema uses the mock gateway tokens and contains no card fields', 
 
 test('booking view documentation requires caller identity and describes its safe response', () => {
   const operation = openApiDocument.paths['/api/bookings/{reference}'].get;
-  assert.deepEqual(operation.security, [{ UserIdHeader: [] }]);
+  assert.deepEqual(operation.security, [{ BearerAuth: [] }]);
   assert.deepEqual(
     operation.parameters.map(({ name, in: location, required }) => [name, location, required]),
     [
       ['reference', 'path', true],
-      ['x-user-id', 'header', true],
     ],
   );
   assert.equal(operation.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/BookingView');
@@ -157,14 +166,15 @@ test('event search documentation exposes the implemented query parameters only',
   assert.equal(parameters.find(({ name }) => name === 'onlyAvailable').schema.type, 'boolean');
 });
 
-test('OpenAPI does not advertise later-build authentication or unsupported endpoints', () => {
+test('OpenAPI documents Build 7 authentication without advertising future-build endpoints', () => {
   const paths = Object.keys(openApiDocument.paths);
   for (const path of paths) {
-    assert.doesNotMatch(path, /login|signup|refund|check-in|waitlist/i);
+    assert.doesNotMatch(path, /refund|check-in|waitlist/i);
   }
   assert.ok(paths.includes('/api/events/{id}'));
   assert.ok(paths.includes('/api/events/{id}/unpublish'));
-  assert.equal(Object.hasOwn(openApiDocument.components.securitySchemes, 'BearerAuth'), false);
+  assert.equal(Object.hasOwn(openApiDocument.components.securitySchemes, 'BearerAuth'), true);
+  assert.equal(Object.hasOwn(openApiDocument.components.schemas.SafeUser.properties, 'passwordHash'), false);
 });
 
 test('real server returns the OpenAPI JSON and preserves health, API, and static routes', async () => {

@@ -1,4 +1,5 @@
 import { DomainError } from '../domain/errors.js';
+import { requireRole, optionalUser } from './guards.js';
 import { Router } from './router.js';
 
 export const EVENT_SEARCH_QUERY_PARAMETERS = Object.freeze([
@@ -10,14 +11,6 @@ export const EVENT_SEARCH_QUERY_PARAMETERS = Object.freeze([
   { name: 'onlyAvailable', in: 'query', schema: { type: 'boolean' }, description: 'When true, exclude events with no available seats.' },
   { name: 'sort', in: 'query', schema: { type: 'string', enum: ['date', 'price', 'availability'], default: 'date' }, description: 'Sort by event date, cheapest tier price, or available seats.' },
 ]);
-
-function requireUserId(request) {
-  const value = request.headers['x-user-id'];
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new DomainError('UNAUTHORIZED', 'x-user-id header is required');
-  }
-  return value.trim();
-}
 
 function optionalInteger(value) {
   if (value === null) return undefined;
@@ -35,28 +28,27 @@ export function registerApiRoutes(router, { eventService, bookingService }) {
 
   router.post('/api/events', async ({ request, body }) => ({
     statusCode: 201,
-    body: await eventService.createEvent(body, requireUserId(request)),
+    body: await eventService.createEvent(body, requireRole(request, 'organizer').sub),
   }));
 
   router.post('/api/events/:id/tiers', async ({ request, params, body }) => ({
     statusCode: 201,
-    body: await eventService.addTier(params.id, body, requireUserId(request)),
+    body: await eventService.addTier(params.id, body, requireRole(request, 'organizer').sub),
   }));
 
   router.post('/api/events/:id/publish', async ({ request, params }) => ({
     statusCode: 200,
-    body: await eventService.publishEvent(params.id, requireUserId(request)),
+    body: await eventService.publishEvent(params.id, requireRole(request, 'organizer').sub),
   }));
 
   router.post('/api/events/:id/unpublish', async ({ request, params }) => ({
     statusCode: 200,
-    body: await eventService.unpublishEvent(params.id, requireUserId(request)),
+    body: await eventService.unpublishEvent(params.id, requireRole(request, 'organizer').sub),
   }));
 
   router.get('/api/events/:id', async ({ request, params }) => {
-    const header = request.headers['x-user-id'];
-    const userId = typeof header === 'string' ? header.trim() || undefined : undefined;
-    return eventService.viewEvent(params.id, userId);
+    const user = optionalUser(request);
+    return eventService.viewEvent(params.id, user?.sub);
   });
 
   router.get('/api/events', async ({ url }) => {
@@ -85,25 +77,36 @@ export function registerApiRoutes(router, { eventService, bookingService }) {
 
   router.post('/api/bookings', async ({ request, body }) => ({
     statusCode: 201,
-    body: await bookingService.createBooking(body, requireUserId(request)),
+    body: await bookingService.createBooking(body, requireRole(request, 'attendee').sub),
+  }));
+
+  router.get('/api/bookings', async ({ request }) => ({
+    bookings: await bookingService.listBookings(requireRole(request, 'attendee').sub),
   }));
 
   router.get('/api/bookings/:reference', async ({ request, params }) =>
-    bookingService.viewBooking(params.reference, requireUserId(request)),
+    bookingService.viewBooking(params.reference, requireRole(request, 'attendee').sub),
   );
 
   router.post('/api/bookings/:reference/pay', async ({ request, params, body }) => ({
     statusCode: 200,
     body: await bookingService.payBooking(
       params.reference,
-      requireUserId(request),
+      requireRole(request, 'attendee').sub,
       body?.paymentToken,
     ),
   }));
 
   router.post('/api/bookings/:reference/cancel', async ({ request, params }) => ({
     statusCode: 200,
-    body: await bookingService.cancelBooking(params.reference, requireUserId(request)),
+    body: await bookingService.cancelBooking(
+      params.reference,
+      requireRole(request, 'attendee').sub,
+    ),
+  }));
+
+  router.get('/api/my/events', async ({ request }) => ({
+    events: await eventService.listOrganizerEvents(requireRole(request, 'organizer').sub),
   }));
 
   return router;
