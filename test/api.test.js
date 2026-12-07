@@ -43,7 +43,11 @@ async function call(baseUrl, pathname, { method = 'GET', userId, body } = {}) {
   });
 }
 
-async function createPublishedEvent(baseUrl, capacity = 5) {
+async function createPublishedEvent(
+  baseUrl,
+  capacity = 5,
+  startsAt = '2027-06-15T17:00:00.000Z',
+) {
   const eventResponse = await call(baseUrl, '/api/events', {
     method: 'POST',
     userId: 'organizer-1',
@@ -51,7 +55,7 @@ async function createPublishedEvent(baseUrl, capacity = 5) {
       title: 'Lagos Tech Meetup',
       city: 'Lagos',
       venue: 'Yaba Hub',
-      startsAt: '2027-06-15T17:00:00.000Z',
+      startsAt,
     },
   });
   const event = await eventResponse.json();
@@ -475,9 +479,9 @@ test('booking ownership and invalid payment transitions are enforced', async () 
   });
 });
 
-test('paid bookings cannot be charged again or cancelled', async () => {
+test('paid bookings cannot be charged or cancelled more than once', async () => {
   await withApiServer(async (baseUrl) => {
-    const { tier } = await createPublishedEvent(baseUrl);
+    const { tier } = await createPublishedEvent(baseUrl, 5, '2099-06-15T17:00:00.000Z');
     const bookingResponse = await call(baseUrl, '/api/bookings', {
       method: 'POST',
       userId: 'attendee-1',
@@ -503,7 +507,14 @@ test('paid bookings cannot be charged again or cancelled', async () => {
       method: 'POST',
       userId: 'attendee-1',
     });
-    assert.equal(cancelPaid.status, 409);
-    assert.equal((await cancelPaid.json()).error.code, 'INVALID_TRANSITION');
+    assert.equal(cancelPaid.status, 200);
+    assert.equal((await cancelPaid.json()).status, 'refunded');
+
+    const duplicateCancel = await call(baseUrl, `/api/bookings/${booking.reference}/cancel`, {
+      method: 'POST',
+      userId: 'attendee-1',
+    });
+    assert.equal(duplicateCancel.status, 409);
+    assert.equal((await duplicateCancel.json()).error.code, 'INVALID_TRANSITION');
   });
 });

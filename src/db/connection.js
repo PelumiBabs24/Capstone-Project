@@ -24,6 +24,24 @@ function migrateUsers(database) {
   `);
 }
 
+function migrateBookings(database) {
+  const columns = new Set(
+    database.prepare('PRAGMA table_info(bookings)').all().map(({ name }) => name),
+  );
+  if (!columns.has('created_at')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN created_at INTEGER');
+  }
+  if (!columns.has('refund_amount_cents')) {
+    database.exec(`
+      ALTER TABLE bookings ADD COLUMN refund_amount_cents INTEGER
+      CHECK (refund_amount_cents IS NULL OR refund_amount_cents >= 0)
+    `);
+  }
+  if (!columns.has('expired_at')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN expired_at INTEGER');
+  }
+}
+
 export function createDatabase(databasePath = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH) {
   if (typeof databasePath !== 'string' || databasePath.trim() === '') {
     throw new TypeError('databasePath must be a non-empty string');
@@ -38,6 +56,7 @@ export function createDatabase(databasePath = process.env.DATABASE_PATH || DEFAU
   try {
     database.exec(SCHEMA);
     migrateUsers(database);
+    migrateBookings(database);
   } catch (error) {
     database.close();
     throw error;

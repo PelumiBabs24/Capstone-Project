@@ -53,9 +53,15 @@ function errorStatus(error) {
   if (error.code === 'PAYMENT_DECLINED') return 402;
   if (
     error.code === 'SOLD_OUT' ||
+    error.code === 'NOT_SOLD_OUT' ||
+    error.code === 'ALREADY_ON_WAITLIST' ||
+    error.code === 'OFFER_EXPIRED' ||
+    error.code === 'BOOKING_EXPIRED' ||
+    error.code === 'EVENT_STARTED' ||
     error.code === 'INVALID_STATE' ||
     error.code === 'INVALID_TRANSITION'
   ) return 409;
+  if (error.code === 'REFUND_FAILED') return 502;
   return 500;
 }
 
@@ -142,6 +148,7 @@ export function createApp({
   publicDir = DEFAULT_PUBLIC_DIR,
   eventService,
   bookingService,
+  waitlistService,
   authService,
 } = {}) {
   if (!(router instanceof Router)) {
@@ -151,7 +158,7 @@ export function createApp({
     if (!eventService || !bookingService) {
       throw new DomainError('VALIDATION', 'eventService and bookingService are both required');
     }
-    registerApiRoutes(router, { eventService, bookingService });
+    registerApiRoutes(router, { eventService, bookingService, waitlistService });
   }
   if (authService) registerAuthRoutes(router, authService);
   if (!router.hasRoute('GET', '/openapi.json')) {

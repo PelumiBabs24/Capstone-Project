@@ -76,6 +76,18 @@ export const api = {
     `/api/bookings/${encodeURIComponent(reference)}/cancel`,
     { method: 'POST' },
   ),
+  previewRefund: (reference) => request(
+    `/api/bookings/${encodeURIComponent(reference)}/refund-preview`,
+  ),
+  joinWaitlist: (tierId, quantity) => request('/api/waitlist', {
+    method: 'POST',
+    body: { tierId, quantity },
+  }),
+  listMyWaitlistOffers: async () => (await request('/api/waitlist/offers')).offers,
+  acceptWaitlistOffer: (offerId) => request(
+    `/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`,
+    { method: 'POST' },
+  ),
   listMyEvents: async () => (await request('/api/my/events')).events,
   createEvent: (event) => request('/api/events', { method: 'POST', body: event }),
   addTier: (eventId, tier) => request(
