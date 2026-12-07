@@ -1,6 +1,6 @@
 # Event Ticketing Capstone
 
-A JavaScript event ticketing application built in stages. Builds 1–5 implement the domain, HTTP API, persistent SQLite database and atomic booking inventory. Build 6's static frontend remains available as a mock-data exercise; Build 7 adds a separate React frontend that uses the authenticated, persistent API.
+A JavaScript event ticketing application built in stages. Builds 1–5 implement the domain, HTTP API, persistent SQLite database and atomic booking inventory. Build 6's static frontend remains available as a mock-data exercise; the existing React frontend uses the authenticated, persistent API and now supports Build 8 booking lifecycle features.
 
 ## What the application does
 
@@ -9,6 +9,9 @@ A JavaScript event ticketing application built in stages. Builds 1–5 implement
 - Attendees view events and ticket tiers and choose quantities.
 - Mock bookings receive timed seat holds.
 - Mock payments use `mock-success` or `mock-decline`.
+- Attendees can cancel paid bookings for policy-based refunds, with the amount previewed before confirmation.
+- Sold-out ticket tiers support FIFO waitlists and reserved, time-limited offers.
+- Unpaid bookings expire after a 10-minute hold; waitlist offers last 15 minutes.
 - SQLite persists event, tier and booking records and prevents overselling.
 - Users sign up and log in with scrypt-hashed passwords and expiring HS256 bearer tokens.
 - Server-enforced roles and ownership protect organizer events and attendee bookings.
@@ -21,7 +24,7 @@ A JavaScript event ticketing application built in stages. Builds 1–5 implement
 - Built-in `node:sqlite`
 - Built-in `node:test`
 - Existing Build 6 HTML, CSS and JavaScript frontend
-- Build 7 React 19 frontend in `event-ui/`, built with Vite
+- React 19 frontend in `event-ui/`, built with Vite
 
 ## Requirements
 
@@ -55,7 +58,7 @@ Build 6 mock-data pages (served directly by Node):
 - `http://localhost:3000/event.html?id=lagos-tech-meetup` — mock event checkout
 - `http://localhost:3000/docs.html` — Scalar API documentation
 
-## Build 7: run the connected React app
+## Connected React app
 
 Start the backend in one terminal:
 
@@ -72,10 +75,10 @@ npm run dev
 
 Open the Vite URL (normally `http://localhost:5173`). Vite proxies `/api`
 requests to the backend on port 3000. The React app includes public event
-discovery and details, login/signup, attendee tickets, and the organizer
-dashboard. It uses real SQLite-backed API data; the old Node-served Build 6
-pages continue to use mock data. The Node server does not serve the React
-production build.
+discovery and details, login/signup, attendee tickets with refund previews and
+waitlist offers, and the organizer dashboard. It uses real SQLite-backed API
+data; the old Node-served Build 6 pages continue to use mock data. The Node
+server does not serve the React production build.
 
 ## Seed the SQLite database
 
@@ -91,7 +94,8 @@ Seeding is repeat-safe and updates the existing Lagos General tier price to 5000
 npm test
 ```
 
-This runs the domain, HTTP, authentication, API, OpenAPI, SQLite, overselling and mock frontend API tests.
+This runs the domain, HTTP, authentication, API, OpenAPI, SQLite, overselling,
+refund-policy, waitlist, maintenance, and mock frontend API tests.
 
 ## Overselling demonstration
 
@@ -151,12 +155,12 @@ event-ui/    Build 7 React app and Vite development proxy
 - **Build 5:** SQLite persistence and atomic overselling protection
 - **Build 6:** mock-data responsive frontend
 - **Build 7:** React frontend connected to the real API, authentication and authorization
-- **Build 8:** cancellation policies, booking expiry and waitlist offers
+- **Build 8:** policy-based refunds, paid cancellation, persistent FIFO waitlist offers, booking expiry and maintenance
 - **Build 9:** staff ticket scanning and QR validation
 
-Build 6 intentionally keeps checkout and data in browser memory. Build 7's
-React app uses the real API and secure bearer-token identity; it runs separately
-from the legacy static frontend.
+Build 6 intentionally keeps checkout and data in browser memory. The React app
+uses the real API and secure bearer-token identity; it runs separately from the
+legacy static frontend.
 
 ## Product backlog
 

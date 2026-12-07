@@ -7,14 +7,34 @@ import { createEventService } from './services/eventService.js';
 import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { createAuthService } from './services/authService.js';
 import { getAuthSecret } from './lib/token.js';
+import { systemClock } from './lib/clock.js';
+import { createMaintenanceJob } from './jobs/maintenance.js';
+import { createSeatService } from './services/seatService.js';
+import { createWaitlistService } from './services/waitlistService.js';
 
 getAuthSecret();
 const database = createDatabase();
 const repository = new SqliteRepository(database);
+const seatService = createSeatService(repository);
+const waitlistService = createWaitlistService(repository, {
+  seatService,
+  clock: systemClock,
+});
 const eventService = createEventService(repository);
-const bookingService = createBookingService(repository, createMockPaymentGateway());
+const bookingService = createBookingService(repository, createMockPaymentGateway(), {
+  clock: systemClock,
+  seatService,
+  waitlistService,
+});
 const authService = createAuthService(repository);
-const server = createApp({ eventService, bookingService, authService });
+const runMaintenance = createMaintenanceJob({ seatService, waitlistService, clock: systemClock });
+const maintenanceTimer = setInterval(() => {
+  runMaintenance().catch((error) => {
+    console.error('Booking maintenance failed:', error);
+  });
+}, 60 * 1000);
+maintenanceTimer.unref();
+const server = createApp({ eventService, bookingService, waitlistService, authService });
 server.listen(PORT, () => {
   console.log(`Ticketing server listening on http://localhost:${PORT}`);
 });
@@ -25,3 +45,4 @@ server.on('error', (error) => {
 });
 
 server.on('close', () => database.close());
+server.on('close', () => clearInterval(maintenanceTimer));

@@ -13,5 +13,11 @@ export function createMockPaymentGateway() {
         `paymentToken must be "${MOCK_PAYMENT_SUCCESS_TOKEN}" or "${MOCK_PAYMENT_DECLINE_TOKEN}"`,
       );
     },
+    async refund({ amountCents } = {}) {
+      if (!Number.isInteger(amountCents) || amountCents < 0) {
+        throw new DomainError('VALIDATION', 'amountCents must be a non-negative whole number');
+      }
+      return { status: 'succeeded', amountCents };
+    },
   };
 }

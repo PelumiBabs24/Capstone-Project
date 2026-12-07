@@ -9,15 +9,23 @@ import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
 import { createAuthService } from '../src/services/authService.js';
+import { createSeatService } from '../src/services/seatService.js';
+import { createWaitlistService } from '../src/services/waitlistService.js';
 
 process.env.AUTH_SECRET = 'build-seven-test-secret-0123456789abcdef';
 
 function createConfiguredApp(router = new Router()) {
   const repository = new MemoryRepository();
+  const seatService = createSeatService(repository);
+  const waitlistService = createWaitlistService(repository, { seatService });
   return createApp({
     router,
     eventService: createEventService(repository),
-    bookingService: createBookingService(repository, createMockPaymentGateway()),
+    bookingService: createBookingService(repository, createMockPaymentGateway(), {
+      seatService,
+      waitlistService,
+    }),
+    waitlistService,
     authService: createAuthService(repository),
   });
 }
@@ -34,11 +42,11 @@ function documentedOperations(document) {
   );
 }
 
-test('OpenAPI document identifies the Build 7 API and current project version', () => {
+test('OpenAPI document identifies the Build 8 API and current project version', () => {
   assert.equal(openApiDocument.openapi, '3.1.0');
   assert.equal(openApiDocument.info.title, 'Event Ticketing API');
   assert.equal(openApiDocument.info.version, '1.0.0');
-  assert.match(openApiDocument.info.description, /Build 7/);
+  assert.match(openApiDocument.info.description, /Build 8/);
   assert.match(openApiDocument.info.description, /SQLite persists/i);
   assert.match(openApiDocument.info.description, /bearer tokens/i);
   assert.match(openApiDocument.info.description, /mock payment tokens/i);
@@ -62,6 +70,10 @@ test('OpenAPI paths and methods exactly match the actual Router registrations', 
   assert.ok(documented.includes('POST /api/events/{id}/unpublish'));
   assert.ok(documented.includes('GET /api/bookings/{reference}'));
   assert.ok(documented.includes('POST /api/bookings/{reference}/pay'));
+  assert.ok(documented.includes('GET /api/bookings/{reference}/refund-preview'));
+  assert.ok(documented.includes('POST /api/waitlist'));
+  assert.ok(documented.includes('GET /api/waitlist/offers'));
+  assert.ok(documented.includes('POST /api/waitlist/offers/{id}/accept'));
   assert.ok(documented.includes('POST /api/auth/signup'));
   assert.ok(documented.includes('POST /api/auth/login'));
   assert.ok(documented.includes('GET /api/auth/me'));
@@ -166,11 +178,14 @@ test('event search documentation exposes the implemented query parameters only',
   assert.equal(parameters.find(({ name }) => name === 'onlyAvailable').schema.type, 'boolean');
 });
 
-test('OpenAPI documents Build 7 authentication without advertising future-build endpoints', () => {
+test('OpenAPI documents Build 8 routes without advertising future-build endpoints', () => {
   const paths = Object.keys(openApiDocument.paths);
   for (const path of paths) {
-    assert.doesNotMatch(path, /refund|check-in|waitlist/i);
+    assert.doesNotMatch(path, /check-in/i);
   }
+  assert.ok(paths.includes('/api/bookings/{reference}/refund-preview'));
+  assert.ok(paths.includes('/api/waitlist'));
+  assert.ok(paths.includes('/api/waitlist/offers'));
   assert.ok(paths.includes('/api/events/{id}'));
   assert.ok(paths.includes('/api/events/{id}/unpublish'));
   assert.equal(Object.hasOwn(openApiDocument.components.securitySchemes, 'BearerAuth'), true);

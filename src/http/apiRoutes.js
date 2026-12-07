@@ -18,7 +18,7 @@ function optionalInteger(value) {
   return Number(value);
 }
 
-export function registerApiRoutes(router, { eventService, bookingService }) {
+export function registerApiRoutes(router, { eventService, bookingService, waitlistService }) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
   }
@@ -105,9 +105,40 @@ export function registerApiRoutes(router, { eventService, bookingService }) {
     ),
   }));
 
+  router.get('/api/bookings/:reference/refund-preview', async ({ request, params }) => ({
+    body: await bookingService.previewCancellation(
+      params.reference,
+      requireRole(request, 'attendee').sub,
+    ),
+    statusCode: 200,
+  }));
+
   router.get('/api/my/events', async ({ request }) => ({
     events: await eventService.listOrganizerEvents(requireRole(request, 'organizer').sub),
   }));
+
+  if (waitlistService) {
+    router.post('/api/waitlist', async ({ request, body }) => ({
+      statusCode: 201,
+      body: await waitlistService.join(
+        body?.tierId,
+        requireRole(request, 'attendee').sub,
+        body?.quantity,
+      ),
+    }));
+
+    router.get('/api/waitlist/offers', async ({ request }) => ({
+      offers: await waitlistService.listMyOffers(requireRole(request, 'attendee').sub),
+    }));
+
+    router.post('/api/waitlist/offers/:id/accept', async ({ request, params }) => ({
+      statusCode: 200,
+      body: await waitlistService.accept(
+        params.id,
+        requireRole(request, 'attendee').sub,
+      ),
+    }));
+  }
 
   return router;
 }

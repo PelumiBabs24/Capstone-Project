@@ -132,8 +132,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** To avoid losing value when plans change.
 - **Priority:** Must
 - **Target Build:** 8
-- **Backend/API:** Future Build 8 functionality. No refund or paid-cancellation API exists in current builds.
-- **Frontend:** Future Build 8 functionality. Build 6 has no cancellation or refund screen.
+- **Backend/API:** Completed in Build 8. Paid cancellations calculate a whole-cent refund, call the mock gateway and atomically compare-and-set booking status while releasing seats once. `GET /api/bookings/:reference/refund-preview` lets the owner preview first.
+- **Frontend:** Completed in Build 8 in the existing React My Tickets page. Paid bookings show the refund amount before a separate confirmation action.
 - **Acceptance criteria:**
   - **Given** a paid booking and an event 7 days or more away, **When** the attendee cancels, **Then** 100% is refunded and the seats are released once.
   - **Given** a paid booking and an event at least 2 days but fewer than 7 days away, **When** the attendee cancels, **Then** 50% is refunded and the seats are released once.
@@ -149,8 +149,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** Seats should not be locked forever.
 - **Priority:** Must
 - **Target Build:** 8
-- **Backend/API:** Future Build 8 functionality. Build 6 countdown holds are browser-only mock holds, not production booking expiry.
-- **Frontend:** Future Build 8 maintenance may show an expired state. Build 6 only displays mock countdown expiry.
+- **Backend/API:** Completed in Build 8. New bookings record creation time; a ten-minute hold is enforced during payment and by the directly testable maintenance job. A compare-and-set transition cancels an expired pending booking and releases inventory once.
+- **Frontend:** The connected React My Tickets page supports the booking lifecycle; expired holds cannot be paid and return `BOOKING_EXPIRED`.
 - **Acceptance criteria:**
   - **Given** a pending booking older than the hold time, **When** the expiry job runs, **Then** the booking becomes cancelled and its seats are released once.
   - **Given** an expired booking, **When** the attendee tries to pay, **Then** the request is rejected with `BOOKING_EXPIRED`.
@@ -164,8 +164,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** I can still get a seat if one becomes available.
 - **Priority:** Should
 - **Target Build:** 8
-- **Backend/API:** Future Build 8 functionality. Current waitlist domain code is not exposed as a public waitlist API.
-- **Frontend:** Future Build 8 functionality. Build 6 does not offer waitlist actions.
+- **Backend/API:** Completed in Build 8. `POST /api/waitlist` validates sold-out status, returns a FIFO position and rejects duplicate active entries.
+- **Frontend:** Completed in Build 8 in the existing React event details page, which offers Join waitlist for sold-out tiers.
 - **Acceptance criteria:**
   - **Given** a sold-out tier, **When** an attendee joins the waitlist, **Then** the attendee is added at the end of the line.
   - **Given** a tier that still has seats, **When** an attendee tries to join, **Then** the request is rejected with `NOT_SOLD_OUT`.
@@ -179,8 +179,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** The waitlist process should be fair.
 - **Priority:** Should
 - **Target Build:** 8
-- **Backend/API:** Future Build 8 functionality. A freed seat must reserve inventory for the offered attendee and pass it onward after expiry.
-- **Frontend:** Future Build 8 functionality. Build 6 has no waitlist offers or offer countdown.
+- **Backend/API:** Completed in Build 8. Available inventory is reserved transactionally for each eligible FIFO offer for 15 minutes; expiry releases the reservation and immediately attempts the next eligible entry. Attendees can list and accept only their own active offers.
+- **Frontend:** Completed in Build 8 in My Tickets, which shows active offers with a live countdown and Accept action.
 - **Acceptance criteria:**
   - **Given** waitlist members A, B and C in that order, **When** one seat is freed, **Then** A is offered the seat and the seat is held for A, not B or C.
   - **Given** A does not accept before the offer deadline, **When** the offer expires, **Then** the seat passes to B.

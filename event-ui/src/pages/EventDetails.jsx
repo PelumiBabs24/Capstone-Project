@@ -18,6 +18,7 @@ export default function EventDetails() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [waitlistWorkingTier, setWaitlistWorkingTier] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -81,6 +82,29 @@ export default function EventDetails() {
     }
   }
 
+  async function joinWaitlist(tier) {
+    if (!user) {
+      navigate('/login', { state: { from: { pathname: `/events/${encodeURIComponent(id)}` } } });
+      return;
+    }
+    if (user.role !== 'attendee') {
+      setError('Only attendee accounts can join a waitlist.');
+      return;
+    }
+
+    setError('');
+    setSuccess('');
+    setWaitlistWorkingTier(tier.id);
+    try {
+      const entry = await api.joinWaitlist(tier.id, Number(quantity) || 1);
+      setSuccess(`You joined the ${tier.name} waitlist at position ${entry.position}.`);
+    } catch (cause) {
+      setError(cause.message);
+    } finally {
+      setWaitlistWorkingTier('');
+    }
+  }
+
   if (loading || sessionLoading) return <main className="content-section"><Loading label="Loading event…" /></main>;
   if (error && !event) {
     return <main className="content-section"><Feedback>{error}</Feedback><Link to="/">Back to events</Link></main>;
@@ -102,18 +126,30 @@ export default function EventDetails() {
           </div>
           <div className="tier-list">
             {event.tiers.map((tier) => (
-              <label className={`tier-option${tier.availableSeats === 0 ? ' tier-sold-out' : ''}`} key={tier.id}>
-                <input
-                  checked={tierId === tier.id}
-                  disabled={tier.availableSeats === 0}
-                  name="tier"
-                  onChange={() => { setTierId(tier.id); setBooking(null); }}
-                  type="radio"
-                  value={tier.id}
-                />
-                <span><strong>{tier.name}</strong><small>{tier.availableSeats} seats available</small></span>
-                <strong>{formatMoney(tier.priceCents)}</strong>
-              </label>
+              <div className="tier-choice" key={tier.id}>
+                <label className={`tier-option${tier.availableSeats === 0 ? ' tier-sold-out' : ''}`}>
+                  <input
+                    checked={tierId === tier.id}
+                    disabled={tier.availableSeats === 0}
+                    name="tier"
+                    onChange={() => { setTierId(tier.id); setBooking(null); }}
+                    type="radio"
+                    value={tier.id}
+                  />
+                  <span><strong>{tier.name}</strong><small>{tier.availableSeats} seats available</small></span>
+                  <strong>{formatMoney(tier.priceCents)}</strong>
+                </label>
+                {tier.availableSeats === 0 && (
+                  <button
+                    className="button button-outline"
+                    disabled={waitlistWorkingTier === tier.id || working}
+                    onClick={() => joinWaitlist(tier)}
+                    type="button"
+                  >
+                    {waitlistWorkingTier === tier.id ? 'Joining…' : 'Join waitlist'}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </section>

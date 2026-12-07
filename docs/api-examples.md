@@ -1,4 +1,4 @@
-# API examples (Build 7)
+# API examples (Build 8)
 
 Start the backend with `AUTH_SECRET` set to at least 32 bytes:
 
@@ -148,15 +148,58 @@ curl -s -X POST "http://localhost:3000/api/bookings/$REFERENCE/pay" \
 Use `mock-decline` to simulate a decline. The booking stays pending and can be
 retried. No card number or real payment is involved.
 
-## 8. Cancel a pending booking
+## 8. Preview and confirm cancellation
+
+For a paid booking, preview the policy calculation before confirming:
+
+```bash
+curl -s "http://localhost:3000/api/bookings/$REFERENCE/refund-preview" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+The response contains `refundAmountCents`, an integer amount in the smallest
+currency unit. Confirm cancellation (the same route also cancels pending
+unpaid bookings):
 
 ```bash
 curl -s -X POST "http://localhost:3000/api/bookings/$REFERENCE/cancel" \
   -H "Authorization: Bearer $ATTENDEE_TOKEN"
 ```
 
-Only an attendee's own pending booking can be cancelled in this build. Refunds
-for paid bookings are a Build 8 feature.
+Paid bookings receive 100% at least seven days before the event, 50% from two
+days to less than seven days, and no refund inside two days. The event must not
+have started. Pending booking holds expire after ten minutes.
+
+## 9. Join a sold-out tier waitlist
+
+```bash
+curl -s -X POST http://localhost:3000/api/waitlist \
+  -H 'content-type: application/json' \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN" \
+  -d "{\"tierId\":\"$TIER_ID\",\"quantity\":1}"
+```
+
+The API rejects tiers with available seats (`NOT_SOLD_OUT`) and duplicate
+active entries (`ALREADY_ON_WAITLIST`). When seats become available, eligible
+entries receive FIFO offers held for 15 minutes.
+
+## 10. List and accept waitlist offers
+
+```bash
+curl -s http://localhost:3000/api/waitlist/offers \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+Accept an offer using its `id`:
+
+```bash
+OFFER_ID='paste-offer-id'
+curl -s -X POST "http://localhost:3000/api/waitlist/offers/$OFFER_ID/accept" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+An expired offer returns `OFFER_EXPIRED`; expired reservations are released
+and offered to the next eligible attendee.
 
 ## Errors
 
@@ -169,7 +212,7 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`.
 | `FORBIDDEN` | 403 | Wrong role or not the owner |
 | `PAYMENT_DECLINED` | 402 | Mock payment declined; booking remains pending |
 | `NOT_FOUND` | 404 | Resource or route does not exist |
-| `EMAIL_TAKEN`, `SOLD_OUT`, `INVALID_STATE`, `INVALID_TRANSITION` | 409 | Duplicate email or conflict with current state |
+| `EMAIL_TAKEN`, `SOLD_OUT`, `NOT_SOLD_OUT`, `ALREADY_ON_WAITLIST`, `OFFER_EXPIRED`, `BOOKING_EXPIRED`, `EVENT_STARTED`, `INVALID_STATE`, `INVALID_TRANSITION` | 409 | Duplicate email, expiry, or conflict with current state |
 
 `AUTH_SECRET` is required when the backend starts. Keep it private and do not
 commit it or a `.env` file.

@@ -21,14 +21,15 @@ export const openApiDocument = {
     title: 'Event Ticketing API',
     version: '1.0.0',
     description:
-      'Build 7 REST API for event discovery, account authentication, ticket booking, and mock payment. SQLite persists application data. Protected operations use signed bearer tokens and enforce roles and ownership. Payments accept mock payment tokens only; the application does not receive real card numbers. Money is represented as whole integers in the smallest currency unit (cents). Errors use { "error": { "code": "...", "message": "..." } }.',
+      'Build 8 REST API for event discovery, authentication, ticket booking, refunds, timed waitlist offers, and booking expiry. SQLite persists application data. Protected operations use signed bearer tokens and enforce roles and ownership. Payments and refunds use mock payment tokens only; the application does not receive real card numbers. Money is represented as whole integers in the smallest currency unit (cents). Errors use { "error": { "code": "...", "message": "..." } }.',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local development server' }],
   tags: [
     { name: 'System', description: 'Health and API documentation.' },
     { name: 'Authentication', description: 'Sign up, log in, and retrieve the authenticated account.' },
     { name: 'Events', description: 'Create, publish, and search events.' },
-    { name: 'Bookings', description: 'Book and view tickets, pay with mock tokens, and cancel unpaid bookings.' },
+    { name: 'Bookings', description: 'Book, pay, cancel, and receive policy-based refunds for tickets.' },
+    { name: 'Waitlist', description: 'Join sold-out ticket waitlists and accept time-limited offers.' },
   ],
   paths: {
     '/api/auth/signup': {
@@ -360,21 +361,84 @@ export const openApiDocument = {
     '/api/bookings/{reference}/cancel': {
       post: {
         tags: ['Bookings'],
-        summary: 'Cancel an unpaid booking',
-        description: 'Only the booking owner can cancel; this Build 4 endpoint accepts pending bookings only.',
+        summary: 'Cancel a booking',
+        description: 'Only the booking owner can cancel. Pending bookings release their seats; paid bookings receive the policy-based refund and release seats exactly once.',
         security: bearerSecurity,
         parameters: [
           { name: 'reference', in: 'path', required: true, schema: { type: 'string' }, description: 'Booking reference.' },
         ],
         responses: {
-          '200': { description: 'Booking cancelled.', ...json(ref('Booking')) },
+          '200': { description: 'Booking cancelled and, when paid, refunded according to the policy.', ...json(ref('Booking')) },
           '400': errorResponse('Malformed JSON request body.', ['BAD_REQUEST']),
           '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
           '403': errorResponse('Caller does not own the booking.', ['FORBIDDEN']),
           '404': errorResponse('Booking does not exist.', ['NOT_FOUND']),
-          '409': errorResponse('Only a pending booking can be cancelled.', ['INVALID_TRANSITION']),
+          '409': errorResponse('Booking cannot be cancelled or the event has started.', ['INVALID_TRANSITION', 'EVENT_STARTED']),
           '413': errorResponse('Request body exceeds the configured size limit.', ['PAYLOAD_TOO_LARGE']),
           '500': errorResponse('Unexpected server error.', ['INTERNAL_SERVER_ERROR']),
+        },
+      },
+    },
+    '/api/bookings/{reference}/refund-preview': {
+      get: {
+        tags: ['Bookings'],
+        summary: 'Preview a paid booking refund',
+        description: 'Returns the policy-calculated integer-cent refund for the authenticated attendee before cancellation.',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'reference', in: 'path', required: true, schema: { type: 'string' }, description: 'Booking reference.' },
+        ],
+        responses: {
+          '200': { description: 'Refund preview.', ...json(ref('RefundPreview')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Caller does not own the booking.', ['FORBIDDEN']),
+          '404': errorResponse('Booking or event does not exist.', ['NOT_FOUND']),
+          '409': errorResponse('Booking is not paid or the event has started.', ['INVALID_TRANSITION', 'EVENT_STARTED']),
+        },
+      },
+    },
+    '/api/waitlist': {
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Join a sold-out ticket tier waitlist',
+        security: bearerSecurity,
+        requestBody: { required: true, ...json(ref('WaitlistJoinRequest')) },
+        responses: {
+          '201': { description: 'Waitlist entry created in FIFO order.', ...json(ref('WaitlistEntry')) },
+          '400': errorResponse('Invalid tier or quantity.', ['VALIDATION']),
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Only attendees may join a waitlist.', ['FORBIDDEN']),
+          '404': errorResponse('Ticket tier does not exist.', ['NOT_FOUND']),
+          '409': errorResponse('The tier is not sold out or the attendee is already waiting.', ['NOT_SOLD_OUT', 'ALREADY_ON_WAITLIST']),
+        },
+      },
+    },
+    '/api/waitlist/offers': {
+      get: {
+        tags: ['Waitlist'],
+        summary: 'List the attendee’s active waitlist offers',
+        security: bearerSecurity,
+        responses: {
+          '200': { description: 'Active offers with tier/event names and expiration timestamps.', ...json(ref('WaitlistOfferList')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Only attendees may list waitlist offers.', ['FORBIDDEN']),
+        },
+      },
+    },
+    '/api/waitlist/offers/{id}/accept': {
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Accept an active waitlist offer',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Waitlist offer identifier.' },
+        ],
+        responses: {
+          '200': { description: 'A pending booking created from the reserved offer.', ...json(ref('Booking')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Caller did not receive this offer.', ['FORBIDDEN']),
+          '404': errorResponse('Waitlist offer does not exist.', ['NOT_FOUND']),
+          '409': errorResponse('Offer expired or is no longer active.', ['OFFER_EXPIRED', 'INVALID_TRANSITION']),
         },
       },
     },
@@ -558,7 +622,61 @@ export const openApiDocument = {
           tierId: { type: 'string' },
           quantity: { type: 'integer', minimum: 1, maximum: 10 },
           amountCents: { type: 'integer', minimum: 0, description: 'Booking amount in whole cents.' },
-          status: { type: 'string', enum: ['pending', 'paid', 'cancelled'] },
+          status: { type: 'string', enum: ['pending', 'paid', 'cancelled', 'refunded', 'checked_in'] },
+          createdAt: { type: 'integer', description: 'Booking creation time as Unix milliseconds, used for the payment hold.' },
+          refundAmountCents: { type: 'integer', minimum: 0, description: 'Refund amount in whole cents when a paid booking is cancelled.' },
+        },
+      },
+      RefundPreview: {
+        type: 'object',
+        required: ['refundAmountCents'],
+        properties: {
+          refundAmountCents: { type: 'integer', minimum: 0, description: 'Policy-calculated refund in whole cents.' },
+        },
+      },
+      WaitlistJoinRequest: {
+        type: 'object',
+        required: ['tierId', 'quantity'],
+        properties: {
+          tierId: { type: 'string' },
+          quantity: { type: 'integer', minimum: 1, maximum: 10 },
+        },
+      },
+      WaitlistEntry: {
+        type: 'object',
+        required: ['id', 'tierId', 'userId', 'quantity', 'createdAt', 'status', 'position'],
+        properties: {
+          id: { type: 'string' },
+          tierId: { type: 'string' },
+          userId: { type: 'string' },
+          quantity: { type: 'integer', minimum: 1, maximum: 10 },
+          createdAt: { type: 'integer', description: 'Join time as Unix milliseconds.' },
+          status: { type: 'string', const: 'waiting' },
+          position: { type: 'integer', minimum: 1 },
+        },
+      },
+      WaitlistOffer: {
+        type: 'object',
+        required: ['id', 'entryId', 'tierId', 'userId', 'quantity', 'status', 'createdAt', 'expiresAt', 'tierName', 'eventTitle', 'startsAt'],
+        properties: {
+          id: { type: 'string' },
+          entryId: { type: 'string' },
+          tierId: { type: 'string' },
+          userId: { type: 'string' },
+          quantity: { type: 'integer', minimum: 1, maximum: 10 },
+          status: { type: 'string', const: 'offered' },
+          createdAt: { type: 'integer' },
+          expiresAt: { type: 'integer', description: 'Offer expiry time as Unix milliseconds.' },
+          tierName: { type: 'string' },
+          eventTitle: { type: 'string' },
+          startsAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      WaitlistOfferList: {
+        type: 'object',
+        required: ['offers'],
+        properties: {
+          offers: { type: 'array', items: ref('WaitlistOffer') },
         },
       },
       BookingView: {
