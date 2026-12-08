@@ -1,0 +1,12 @@
+# Build 9 security checklist
+
+- Public signup always creates an `attendee`; any client-supplied role is ignored. The first organizer is provisioned by an operator using `npm run provision:organizer`. The command prompts for an email and a hidden password, accepts no command-line arguments, and stops once an organizer exists.
+- Organizers authorize existing attendee accounts through the event staff assignment API. The server checks event ownership before creating the assignment. The account keeps its attendee role and booking access; the separate event assignment grants staff access only for that event. Removing an assignment prevents further check-in.
+- Login tokens use HS256 with `AUTH_SECRET`; ticket codes use HMAC-SHA256 with a separate `TICKET_TOKEN_SECRET`. Both secrets must be at least 32 bytes. There is no default secret. `.env.example` contains placeholders only; keep `.env` private and out of Git.
+- Ticket-code payloads contain only a booking reference and issue timestamp. They contain no attendee names or email addresses. Only the owner of a paid booking can request a token.
+- Only paid, not-yet-checked-in bookings are eligible. Cancelled, refunded, pending and expired bookings cannot be admitted. Forged codes are rejected, and duplicate scans return the original check-in time.
+- SQLite claims check-in with one conditional `UPDATE` that checks booking status, event and staff assignment. Competing scans cannot both succeed. The in-memory repository applies the same conditions synchronously.
+- Login limits allow 10 failed attempts per socket IP per rolling 15 minutes. Check-in limits allow 120 attempts per socket IP per rolling minute, including invalid and duplicate scans. HTTP 429 responses include `Retry-After`. Expired buckets are cleaned during requests; each category stores at most 10,000 IPs. At capacity, new IPs are temporarily rejected until an active bucket expires rather than evicting an active limit.
+- Responses set a restrictive Content-Security-Policy without inline scripts, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a camera permissions policy for the same origin.
+- Keep `.env`, passwords, tokens, and database files with personal data out of Git. Before public deployment, use HTTPS, protect the database and operator environment, and review rate limiting for the hosting proxy. The application intentionally ignores forwarded IP headers.
+- Run checks with `npm test`, `git diff --check`, and from `event-ui/` run `npm run lint` and `npm run build`.

@@ -13,8 +13,10 @@ A JavaScript event ticketing application built in stages. Builds 1–5 implement
 - Sold-out ticket tiers support FIFO waitlists and reserved, time-limited offers.
 - Unpaid bookings expire after a 10-minute hold; waitlist offers last 15 minutes.
 - SQLite persists event, tier and booking records and prevents overselling.
-- Users sign up and log in with scrypt-hashed passwords and expiring HS256 bearer tokens.
-- Server-enforced roles and ownership protect organizer events and attendee bookings.
+- Users sign up and log in with scrypt-hashed passwords and expiring HS256 bearer tokens. Public signup always creates attendee accounts and ignores client-supplied roles.
+- An operator provisions the first organizer locally; event owners authorize attendee accounts as staff for specific events.
+- Server-enforced roles, ownership and event assignments protect organizer features, attendee bookings and staff check-in.
+- Paid bookings receive private HMAC-signed ticket codes for single-use check-in. QR rendering is pending the original vendored encoder file.
 
 ## Technologies
 
@@ -39,31 +41,46 @@ npm install
 The backend has no runtime npm dependencies. Install the separate frontend
 dependencies with `cd event-ui && npm install` when they are not already present.
 
-## Run the server
+## Configure and run the server
 
 ```bash
-AUTH_SECRET='replace-with-a-private-32-byte-or-longer-value' npm start
+cp .env.example .env
 ```
 
-The server listens on `http://localhost:3000` by default. `AUTH_SECRET` must be
-at least 32 bytes and must be kept private. Set `PORT` to change the API port:
+Generate two different random values, each at least 32 bytes, with this command
+(run it twice):
 
 ```bash
-PORT=3001 npm start
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
+
+Put the values in `AUTH_SECRET` and `TICKET_TOKEN_SECRET` in your local `.env`.
+Keep `.env` private and out of Git. `.env.example` contains placeholders only.
+The server listens on `http://localhost:3000`; set `PORT` in `.env` to change it.
+
+Create the first organizer with the local operator command. It prompts for an
+email and a password that is not echoed or accepted as a command-line value.
+It refuses to create another initial organizer once one exists:
+
+```bash
+npm run provision:organizer
+npm start
+```
+
+The root start script remains `node --env-file=.env src/server.js`.
 
 Build 6 mock-data pages (served directly by Node):
 
 - `http://localhost:3000/` — mock event browsing
 - `http://localhost:3000/event.html?id=lagos-tech-meetup` — mock event checkout
-- `http://localhost:3000/docs.html` — Scalar API documentation
+- `http://localhost:3000/docs.html` — local API reference
 
 ## Connected React app
 
 Start the backend in one terminal:
 
 ```bash
-AUTH_SECRET='replace-with-a-private-32-byte-or-longer-value' npm start
+npm start
 ```
 
 Start the React development server in another:
@@ -80,6 +97,11 @@ waitlist offers, and the organizer dashboard. It uses real SQLite-backed API
 data; the old Node-served Build 6 pages continue to use mock data. The Node
 server does not serve the React production build.
 
+An attendee can share their account ID with an event organizer, who can
+authorize the account for an event through the staff assignment API. The
+account keeps its attendee role and its normal booking access; the assignment
+adds staff access only for that event. Removing an assignment blocks check-in.
+
 ## Seed the SQLite database
 
 ```bash
@@ -94,8 +116,9 @@ Seeding is repeat-safe and updates the existing Lagos General tier price to 5000
 npm test
 ```
 
-This runs the domain, HTTP, authentication, API, OpenAPI, SQLite, overselling,
-refund-policy, waitlist, maintenance, and mock frontend API tests.
+This runs the domain, HTTP, authentication, API, OpenAPI, SQLite, ticket,
+check-in, rate-limit, overselling, refund-policy, waitlist, maintenance, and
+mock frontend API tests.
 
 ## Overselling demonstration
 

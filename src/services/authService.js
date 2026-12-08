@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DomainError } from '../domain/errors.js';
-import { USER_ROLES, signToken } from '../lib/token.js';
+import { signToken } from '../lib/token.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,13 +46,10 @@ export function createAuthService(repository) {
 
   return {
     async signup(body) {
-      const { email, password, role = 'attendee' } = validateRequestBody(body);
+      const { email, password } = validateRequestBody(body);
       const normalizedEmail = normalizeEmail(email);
       if (typeof password !== 'string' || password.length < 8) {
         throw new DomainError('VALIDATION', 'password must contain at least 8 characters');
-      }
-      if (!USER_ROLES.includes(role)) {
-        throw new DomainError('VALIDATION', 'role must be attendee, organizer, or staff');
       }
       if (await repository.findUserByEmail(normalizedEmail)) {
         throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
@@ -62,7 +59,7 @@ export function createAuthService(repository) {
         id: randomUUID(),
         email: normalizedEmail,
         passwordHash: await hashPassword(password),
-        role,
+        role: 'attendee',
       };
       let savedUser;
       try {
@@ -75,6 +72,35 @@ export function createAuthService(repository) {
       }
       const publicUser = safeUser(savedUser);
       return { user: publicUser, token: signToken(publicUser) };
+    },
+
+    async provisionFirstOrganizer({ email, password }) {
+      if (typeof repository.createFirstOrganizer !== 'function') {
+        throw new DomainError('CONFIGURATION', 'Repository does not support organizer provisioning');
+      }
+      const normalizedEmail = normalizeEmail(email);
+      if (typeof password !== 'string' || password.length < 8) {
+        throw new DomainError('VALIDATION', 'password must contain at least 8 characters');
+      }
+      const user = {
+        id: randomUUID(),
+        email: normalizedEmail,
+        passwordHash: await hashPassword(password),
+        role: 'organizer',
+      };
+      let savedUser;
+      try {
+        savedUser = await repository.createFirstOrganizer(user);
+      } catch (error) {
+        if (isDuplicateEmailError(error)) {
+          throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+        }
+        throw error;
+      }
+      if (!savedUser) {
+        throw new DomainError('ORGANIZER_ALREADY_EXISTS', 'An organizer account already exists');
+      }
+      return savedUser;
     },
 
     async login(body) {

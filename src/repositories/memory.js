@@ -12,6 +12,7 @@ export class MemoryRepository {
   #tiers = new Map();
   #bookings = new Map();
   #bookingIdsByReference = new Map();
+  #staffAssignments = new Map();
   #waitlistEntries = new Map();
   #waitlistOffers = new Map();
 
@@ -20,6 +21,19 @@ export class MemoryRepository {
       throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
     }
     const stored = copy(user);
+    this.#users.set(stored.id, stored);
+    this.#userIdsByEmail.set(stored.email, stored.id);
+    return { id: stored.id, email: stored.email, role: stored.role };
+  }
+
+  async createFirstOrganizer(user) {
+    if ([...this.#users.values()].some((candidate) => candidate.role === 'organizer')) {
+      return undefined;
+    }
+    if (this.#userIdsByEmail.has(user.email)) {
+      throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+    }
+    const stored = copy({ ...user, role: 'organizer' });
     this.#users.set(stored.id, stored);
     this.#userIdsByEmail.set(stored.email, stored.id);
     return { id: stored.id, email: stored.email, role: stored.role };
@@ -53,6 +67,40 @@ export class MemoryRepository {
   async saveEvent(event) {
     this.#events.set(event.id, copy(event));
     return copy(event);
+  }
+
+  async listStaffAssignments(eventId) {
+    return [...this.#staffAssignments.values()]
+      .filter((assignment) => assignment.eventId === eventId)
+      .sort((left, right) => left.assignedAt - right.assignedAt ||
+        left.staffUserId.localeCompare(right.staffUserId))
+      .map(copy);
+  }
+
+  async createStaffAssignment(assignment) {
+    const staffUser = this.#users.get(assignment.staffUserId);
+    if (!staffUser || !['attendee', 'staff'].includes(staffUser.role)) return undefined;
+    const key = `${assignment.eventId}\0${assignment.staffUserId}`;
+    if (!this.#staffAssignments.has(key)) {
+      this.#staffAssignments.set(key, copy(assignment));
+    }
+    return copy(this.#staffAssignments.get(key));
+  }
+
+  async deleteStaffAssignment(eventId, staffUserId) {
+    return this.#staffAssignments.delete(`${eventId}\0${staffUserId}`);
+  }
+
+  async listEventsAssignedToStaff(staffUserId) {
+    return [...this.#staffAssignments.values()]
+      .filter((assignment) => assignment.staffUserId === staffUserId)
+      .map((assignment) => this.#events.get(assignment.eventId))
+      .filter(Boolean)
+      .sort((left, right) => left.startsAt.localeCompare(right.startsAt) ||
+        left.id.localeCompare(right.id))
+      .map(({ id, title, city, venue, startsAt, status }) => ({
+        id, title, city, venue, startsAt, status,
+      }));
   }
 
   async createTier(tier) {
@@ -98,6 +146,42 @@ export class MemoryRepository {
     const id = this.#bookingIdsByReference.get(reference);
     const booking = id === undefined ? undefined : this.#bookings.get(id);
     return booking ? copy(booking) : undefined;
+  }
+
+  async claimBookingCheckin({ reference, eventId, staffUserId, checkedAt }) {
+    const bookingId = this.#bookingIdsByReference.get(reference);
+    const booking = bookingId === undefined ? undefined : this.#bookings.get(bookingId);
+    if (
+      !booking ||
+      booking.status !== 'paid' ||
+      (booking.checkedAt !== undefined && booking.checkedAt !== null)
+    ) {
+      return undefined;
+    }
+    const tier = this.#tiers.get(booking.tierId);
+    if (
+      !tier ||
+      tier.eventId !== eventId ||
+      !this.#staffAssignments.has(`${eventId}\0${staffUserId}`)
+    ) {
+      return undefined;
+    }
+    const updated = { ...booking, status: 'checked_in', checkedAt };
+    this.#bookings.set(updated.id, updated);
+    return { reference, status: updated.status, checkedAt };
+  }
+
+  async findCheckinFailure(reference, eventId, staffUserId) {
+    const bookingId = this.#bookingIdsByReference.get(reference);
+    const booking = bookingId === undefined ? undefined : this.#bookings.get(bookingId);
+    if (!booking) return undefined;
+    const tier = this.#tiers.get(booking.tierId);
+    return {
+      status: booking.status,
+      checkedAt: booking.checkedAt,
+      eventId: tier?.eventId,
+      staffAssigned: this.#staffAssignments.has(`${eventId}\0${staffUserId}`),
+    };
   }
 
   async listBookings() {

@@ -4,6 +4,7 @@ import { DomainError } from '../domain/errors.js';
 import { calculateRefund } from '../domain/refundPolicy.js';
 import { requireText } from '../domain/validation.js';
 import { systemClock } from '../lib/clock.js';
+import { getTicketTokenSecret, signTicketToken } from '../lib/ticketToken.js';
 import { loadDomainStore } from './domainStore.js';
 import { createSeatService, UNPAID_BOOKING_HOLD_MS } from './seatService.js';
 import { createWaitlistService } from './waitlistService.js';
@@ -24,6 +25,7 @@ export function createBookingService(
     clock = systemClock,
     seatService = createSeatService(repository),
     waitlistService = createWaitlistService(repository, { seatService, clock }),
+    ticketTokenSecret,
   } = {},
 ) {
   const service = {
@@ -79,6 +81,25 @@ export function createBookingService(
               priceCents: tier.priceCents,
             }
           : undefined,
+      };
+    },
+
+    async issueTicketToken(reference, userId) {
+      const bookingReference = requireText(reference, 'reference');
+      const booking = await repository.findBookingByReference(bookingReference);
+      if (!booking) throw new DomainError('NOT_FOUND', 'Booking not found');
+      requireOwner(booking, userId, 'view');
+      if (booking.status !== 'paid') {
+        throw new DomainError('INVALID_STATE', 'Only paid bookings have a valid ticket');
+      }
+      const secret = ticketTokenSecret === undefined
+        ? getTicketTokenSecret()
+        : ticketTokenSecret;
+      return {
+        ticketToken: signTicketToken({
+          bookingReference: booking.reference,
+          issuedAt: clock.now(),
+        }, { secret }),
       };
     },
 

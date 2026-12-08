@@ -1,5 +1,5 @@
 import { DomainError } from '../domain/errors.js';
-import { requireRole, optionalUser } from './guards.js';
+import { requireRole, requireUser, optionalUser } from './guards.js';
 import { Router } from './router.js';
 
 export const EVENT_SEARCH_QUERY_PARAMETERS = Object.freeze([
@@ -18,7 +18,29 @@ function optionalInteger(value) {
   return Number(value);
 }
 
-export function registerApiRoutes(router, { eventService, bookingService, waitlistService }) {
+function checkinRequest(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new DomainError('VALIDATION', 'Request body must be a JSON object');
+  }
+  const keys = Object.keys(body);
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(body, 'eventId') ||
+    !Object.hasOwn(body, 'ticketToken') ||
+    typeof body.eventId !== 'string' ||
+    body.eventId.trim() === '' ||
+    typeof body.ticketToken !== 'string' ||
+    body.ticketToken.trim() === ''
+  ) {
+    throw new DomainError('VALIDATION', 'eventId and ticketToken are required');
+  }
+  return body;
+}
+
+export function registerApiRoutes(
+  router,
+  { eventService, bookingService, waitlistService, checkinService },
+) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
   }
@@ -44,6 +66,35 @@ export function registerApiRoutes(router, { eventService, bookingService, waitli
   router.post('/api/events/:id/unpublish', async ({ request, params }) => ({
     statusCode: 200,
     body: await eventService.unpublishEvent(params.id, requireRole(request, 'organizer').sub),
+  }));
+
+  router.get('/api/events/:id/staff', async ({ request, params }) => ({
+    staff: await eventService.listEventStaff(
+      params.id,
+      requireRole(request, 'organizer').sub,
+    ),
+  }));
+
+  router.post('/api/events/:id/staff', async ({ request, params, body }) => ({
+    statusCode: 201,
+    body: await eventService.assignStaff(
+      params.id,
+      body?.staffUserId,
+      requireRole(request, 'organizer').sub,
+    ),
+  }));
+
+  router.delete('/api/events/:id/staff/:staffUserId', async ({ request, params }) => ({
+    statusCode: 200,
+    body: await eventService.removeStaff(
+      params.id,
+      params.staffUserId,
+      requireRole(request, 'organizer').sub,
+    ),
+  }));
+
+  router.get('/api/staff/events', async ({ request }) => ({
+    events: await eventService.listAssignedStaffEvents(requireUser(request).sub),
   }));
 
   router.get('/api/events/:id', async ({ request, params }) => {
@@ -88,6 +139,13 @@ export function registerApiRoutes(router, { eventService, bookingService, waitli
     bookingService.viewBooking(params.reference, requireRole(request, 'attendee').sub),
   );
 
+  router.get('/api/bookings/:reference/ticket', async ({ request, params }) =>
+    bookingService.issueTicketToken(
+      params.reference,
+      requireRole(request, 'attendee').sub,
+    ),
+  );
+
   router.post('/api/bookings/:reference/pay', async ({ request, params, body }) => ({
     statusCode: 200,
     body: await bookingService.payBooking(
@@ -116,6 +174,21 @@ export function registerApiRoutes(router, { eventService, bookingService, waitli
   router.get('/api/my/events', async ({ request }) => ({
     events: await eventService.listOrganizerEvents(requireRole(request, 'organizer').sub),
   }));
+
+  if (checkinService) {
+    router.post('/api/checkin', async ({ request, body }) => {
+      const { eventId, ticketToken } = checkinRequest(body);
+      const staff = requireUser(request);
+      return {
+        statusCode: 200,
+        body: await checkinService.checkIn({
+          eventId,
+          ticketToken,
+          staffUserId: staff.sub,
+        }),
+      };
+    });
+  }
 
   if (waitlistService) {
     router.post('/api/waitlist', async ({ request, body }) => ({

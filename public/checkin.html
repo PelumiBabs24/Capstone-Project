@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Staff ticket check-in">
+  <title>Staff check-in — Ticketly</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/checkin.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Ticket<span>ly</span></a>
+    <nav aria-label="Primary navigation">
+      <a class="btn-outline" href="/docs.html">API</a>
+    </nav>
+  </header>
+  <main>
+    <p class="eyebrow">Door staff</p>
+    <h1>Ticket check-in</h1>
+    <p id="page-status" role="status" aria-live="polite"></p>
+    <p id="page-error" class="feedback error" role="alert" hidden></p>
+
+    <section id="login-panel" aria-labelledby="login-heading">
+      <h2 id="login-heading">Staff sign in</h2>
+      <form id="login-form" class="booking-form">
+        <label for="email">Email address</label>
+        <input id="email" name="email" autocomplete="username" required type="email">
+        <label for="password">Password</label>
+        <input id="password" name="password" autocomplete="current-password" required type="password">
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="checkin-panel" aria-labelledby="checkin-heading" hidden>
+      <div class="section-heading">
+        <div>
+          <h2 id="checkin-heading">Check in a ticket</h2>
+          <p>Signed in as account ID <code id="staff-user-id"></code></p>
+        </div>
+        <button id="sign-out" class="btn-outline" type="button">Sign out</button>
+      </div>
+      <form id="checkin-form" class="booking-form">
+        <label for="event-select">Assigned event</label>
+        <select id="event-select" required>
+          <option value="">Select an assigned event</option>
+        </select>
+        <label for="ticket-code">Ticket code</label>
+        <input id="ticket-code" autocomplete="off" disabled required type="text">
+        <div>
+          <button id="checkin-submit" class="btn" disabled type="submit">Check in</button>
+          <button id="camera-start" class="btn-outline" disabled type="button">Scan with camera</button>
+        </div>
+      </form>
+      <video id="camera-preview" aria-label="Camera QR preview" autoplay hidden playsinline></video>
+      <p id="checkin-status" role="status" aria-live="polite"></p>
+      <p id="checkin-error" class="feedback error" role="alert" hidden></p>
+      <p id="camera-note" class="status-message"></p>
+    </section>
+  </main>
+</body>
+</html>

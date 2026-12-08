@@ -11,8 +11,10 @@ import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
 import { createAuthService } from '../src/services/authService.js';
 import { createSeatService } from '../src/services/seatService.js';
 import { createWaitlistService } from '../src/services/waitlistService.js';
+import { createCheckinService } from '../src/services/checkinService.js';
 
 process.env.AUTH_SECRET = 'build-seven-test-secret-0123456789abcdef';
+process.env.TICKET_TOKEN_SECRET = 'build-nine-ticket-test-secret-0123456789abcdef';
 
 function createConfiguredApp(router = new Router()) {
   const repository = new MemoryRepository();
@@ -27,6 +29,7 @@ function createConfiguredApp(router = new Router()) {
     }),
     waitlistService,
     authService: createAuthService(repository),
+    checkinService: createCheckinService(repository),
   });
 }
 
@@ -42,11 +45,11 @@ function documentedOperations(document) {
   );
 }
 
-test('OpenAPI document identifies the Build 8 API and current project version', () => {
+test('OpenAPI document identifies the Build 9 API and current project version', () => {
   assert.equal(openApiDocument.openapi, '3.1.0');
   assert.equal(openApiDocument.info.title, 'Event Ticketing API');
   assert.equal(openApiDocument.info.version, '1.0.0');
-  assert.match(openApiDocument.info.description, /Build 8/);
+  assert.match(openApiDocument.info.description, /Build 9/);
   assert.match(openApiDocument.info.description, /SQLite persists/i);
   assert.match(openApiDocument.info.description, /bearer tokens/i);
   assert.match(openApiDocument.info.description, /mock payment tokens/i);
@@ -69,6 +72,12 @@ test('OpenAPI paths and methods exactly match the actual Router registrations', 
   assert.ok(documented.includes('GET /api/events/{id}'));
   assert.ok(documented.includes('POST /api/events/{id}/unpublish'));
   assert.ok(documented.includes('GET /api/bookings/{reference}'));
+  assert.ok(documented.includes('GET /api/bookings/{reference}/ticket'));
+  assert.ok(documented.includes('GET /api/events/{id}/staff'));
+  assert.ok(documented.includes('POST /api/events/{id}/staff'));
+  assert.ok(documented.includes('DELETE /api/events/{id}/staff/{staffUserId}'));
+  assert.ok(documented.includes('GET /api/staff/events'));
+  assert.ok(documented.includes('POST /api/checkin'));
   assert.ok(documented.includes('POST /api/bookings/{reference}/pay'));
   assert.ok(documented.includes('GET /api/bookings/{reference}/refund-preview'));
   assert.ok(documented.includes('POST /api/waitlist'));
@@ -124,11 +133,18 @@ test('bearer identity security applies to protected endpoints while discovery re
   assert.equal(unpublishEvent.responses['409'].content['application/json'].schema.$ref, '#/components/schemas/Error');
 });
 
-test('error schema matches the existing nested JSON error envelope', () => {
+test('error schema matches the nested JSON error envelope and duplicate check-in details', () => {
   const errorSchema = openApiDocument.components.schemas.Error;
   assert.deepEqual(errorSchema.required, ['error']);
   assert.deepEqual(errorSchema.properties.error.required, ['code', 'message']);
-  assert.deepEqual(Object.keys(errorSchema.properties.error.properties).sort(), ['code', 'message']);
+  assert.deepEqual(
+    Object.keys(errorSchema.properties.error.properties).sort(),
+    ['code', 'details', 'message'],
+  );
+  assert.equal(
+    errorSchema.properties.error.properties.details.properties.checkedAt.type.includes('null'),
+    true,
+  );
 });
 
 test('payment schema uses the mock gateway tokens and contains no card fields', () => {
@@ -178,11 +194,13 @@ test('event search documentation exposes the implemented query parameters only',
   assert.equal(parameters.find(({ name }) => name === 'onlyAvailable').schema.type, 'boolean');
 });
 
-test('OpenAPI documents Build 8 routes without advertising future-build endpoints', () => {
+test('OpenAPI documents the implemented Build 9 ticket and staff routes', () => {
   const paths = Object.keys(openApiDocument.paths);
-  for (const path of paths) {
-    assert.doesNotMatch(path, /check-in/i);
-  }
+  assert.ok(paths.includes('/api/bookings/{reference}/ticket'));
+  assert.ok(paths.includes('/api/events/{id}/staff'));
+  assert.ok(paths.includes('/api/events/{id}/staff/{staffUserId}'));
+  assert.ok(paths.includes('/api/staff/events'));
+  assert.ok(paths.includes('/api/checkin'));
   assert.ok(paths.includes('/api/bookings/{reference}/refund-preview'));
   assert.ok(paths.includes('/api/waitlist'));
   assert.ok(paths.includes('/api/waitlist/offers'));

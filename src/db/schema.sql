@@ -22,6 +22,17 @@ CREATE TABLE IF NOT EXISTS events (
   status TEXT NOT NULL CHECK (status IN ('draft', 'published'))
 );
 
+CREATE TABLE IF NOT EXISTS event_staff (
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  staff_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  assigned_by TEXT NOT NULL REFERENCES users(id),
+  assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (event_id, staff_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS event_staff_by_user
+ON event_staff(staff_user_id, event_id);
+
 CREATE TABLE IF NOT EXISTS ticket_tiers (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -44,7 +55,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
   created_at INTEGER,
   refund_amount_cents INTEGER CHECK (refund_amount_cents IS NULL OR refund_amount_cents >= 0),
-  expired_at INTEGER
+  expired_at INTEGER,
+  checked_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (

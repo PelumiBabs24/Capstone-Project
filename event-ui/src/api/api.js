@@ -72,6 +72,9 @@ export const api = {
     { method: 'POST', body: { paymentToken } },
   ),
   listMyBookings: async () => (await request('/api/bookings')).bookings,
+  getTicketToken: (reference) => request(
+    `/api/bookings/${encodeURIComponent(reference)}/ticket`,
+  ),
   cancelBooking: (reference) => request(
     `/api/bookings/${encodeURIComponent(reference)}/cancel`,
     { method: 'POST' },

@@ -51,6 +51,9 @@ function mapBooking(row) {
     ...(row.expired_at === null || row.expired_at === undefined
       ? {}
       : { expiredAt: row.expired_at }),
+    ...(row.checked_at === null || row.checked_at === undefined
+      ? {}
+      : { checkedAt: row.checked_at }),
   };
 }
 
@@ -118,6 +121,25 @@ export class SqliteRepository {
     ).get(user.id));
   }
 
+  async createFirstOrganizer(user) {
+    try {
+      const result = this.database.prepare(`
+        INSERT INTO users (id, email, password_hash, role)
+        SELECT ?, ?, ?, 'organizer'
+        WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'organizer')
+      `).run(user.id, user.email, user.passwordHash);
+      if (result.changes !== 1) return undefined;
+    } catch (error) {
+      if (/UNIQUE constraint failed: users\.email/.test(error.message)) {
+        throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists');
+      }
+      throw error;
+    }
+    return mapSafeUser(this.database.prepare(
+      'SELECT id, email, role FROM users WHERE id = ?',
+    ).get(user.id));
+  }
+
   async findUserByEmail(email) {
     const row = this.database.prepare(
       'SELECT id, email, password_hash, role FROM users WHERE email = ?',
@@ -131,6 +153,73 @@ export class SqliteRepository {
     return mapSafeUser(this.database.prepare(
       'SELECT id, email, role FROM users WHERE id = ?',
     ).get(id));
+  }
+
+  async listStaffAssignments(eventId) {
+    return this.database.prepare(`
+      SELECT staff_user_id, assigned_by, assigned_at
+      FROM event_staff
+      WHERE event_id = ?
+      ORDER BY assigned_at, staff_user_id
+    `).all(eventId).map((row) => ({
+      staffUserId: row.staff_user_id,
+      assignedBy: row.assigned_by,
+      assignedAt: row.assigned_at,
+    }));
+  }
+
+  async createStaffAssignment({ eventId, staffUserId, assignedBy, assignedAt }) {
+    const created = withImmediateTransaction(this.database, () => {
+      const user = this.database.prepare(`
+        SELECT role FROM users WHERE id = ?
+      `).get(staffUserId);
+      if (!user || !['attendee', 'staff'].includes(user.role)) return false;
+      this.database.prepare(`
+        INSERT INTO event_staff (event_id, staff_user_id, assigned_by, assigned_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(event_id, staff_user_id) DO NOTHING
+      `).run(eventId, staffUserId, assignedBy, assignedAt);
+      return true;
+    });
+    if (!created) return undefined;
+    const row = this.database.prepare(`
+      SELECT staff_user_id, assigned_by, assigned_at
+      FROM event_staff
+      WHERE event_id = ? AND staff_user_id = ?
+    `).get(eventId, staffUserId);
+    return row
+      ? {
+          eventId,
+          staffUserId: row.staff_user_id,
+          assignedBy: row.assigned_by,
+          assignedAt: row.assigned_at,
+        }
+      : undefined;
+  }
+
+  async deleteStaffAssignment(eventId, staffUserId) {
+    const result = this.database.prepare(`
+      DELETE FROM event_staff
+      WHERE event_id = ? AND staff_user_id = ?
+    `).run(eventId, staffUserId);
+    return result.changes === 1;
+  }
+
+  async listEventsAssignedToStaff(staffUserId) {
+    return this.database.prepare(`
+      SELECT events.id, events.title, events.city, events.venue, events.starts_at, events.status
+      FROM events
+      JOIN event_staff ON event_staff.event_id = events.id
+      WHERE event_staff.staff_user_id = ?
+      ORDER BY events.starts_at, events.id
+    `).all(staffUserId).map((row) => ({
+      id: row.id,
+      title: row.title,
+      city: row.city,
+      venue: row.venue,
+      startsAt: row.starts_at,
+      status: row.status,
+    }));
   }
 
   async createEvent(event) {
@@ -318,6 +407,51 @@ export class SqliteRepository {
       .prepare('SELECT * FROM bookings WHERE reference = ?')
       .get(reference);
     return row ? copy(mapBooking(row)) : undefined;
+  }
+
+  async claimBookingCheckin({ reference, eventId, staffUserId, checkedAt }) {
+    const result = this.database.prepare(`
+      UPDATE bookings
+      SET status = 'checked_in', checked_at = ?
+      WHERE reference = ?
+        AND status = 'paid'
+        AND checked_at IS NULL
+        AND EXISTS (
+          SELECT 1
+          FROM ticket_tiers AS tier
+          JOIN event_staff AS assignment
+            ON assignment.event_id = tier.event_id
+          WHERE tier.id = bookings.tier_id
+            AND tier.event_id = ?
+            AND assignment.staff_user_id = ?
+        )
+    `).run(checkedAt, reference, eventId, staffUserId);
+    return result.changes === 1
+      ? { reference, status: 'checked_in', checkedAt }
+      : undefined;
+  }
+
+  async findCheckinFailure(reference, eventId, staffUserId) {
+    const row = this.database.prepare(`
+      SELECT
+        bookings.status,
+        bookings.checked_at,
+        ticket_tiers.event_id,
+        EXISTS (
+          SELECT 1 FROM event_staff
+          WHERE event_staff.event_id = ? AND event_staff.staff_user_id = ?
+        ) AS staff_assigned
+      FROM bookings
+      LEFT JOIN ticket_tiers ON ticket_tiers.id = bookings.tier_id
+      WHERE bookings.reference = ?
+    `).get(eventId, staffUserId, reference);
+    if (!row) return undefined;
+    return {
+      status: row.status,
+      checkedAt: row.checked_at ?? undefined,
+      eventId: row.event_id ?? undefined,
+      staffAssigned: row.staff_assigned === 1,
+    };
   }
 
   async listBookings() {

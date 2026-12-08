@@ -10,7 +10,6 @@ export default function Login() {
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('attendee');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
 
@@ -30,7 +29,7 @@ export default function Login() {
     setWorking(true);
     try {
       const account = mode === 'signup'
-        ? await signup({ email, password, role })
+        ? await signup({ email, password })
         : await login({ email, password });
       const requestedPath = location.state?.from?.pathname;
       const fallback = account.role === 'organizer' ? '/organizer' : account.role === 'attendee' ? '/tickets' : '/';
@@ -69,16 +68,6 @@ export default function Login() {
               value={password}
             />
           </label>
-          {mode === 'signup' && (
-            <label>
-              Account type
-              <select onChange={(event) => setRole(event.target.value)} value={role}>
-                <option value="attendee">Attendee</option>
-                <option value="organizer">Organizer</option>
-                <option value="staff">Staff</option>
-              </select>
-            </label>
-          )}
           <Feedback>{error}</Feedback>
           <button className="button button-primary button-full" disabled={working} type="submit">
             {working ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}

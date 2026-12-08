@@ -1,9 +1,11 @@
-# API examples (Build 8)
+# API examples (Build 9)
 
-Start the backend with `AUTH_SECRET` set to at least 32 bytes:
+Set up `.env` with separate `AUTH_SECRET` and `TICKET_TOKEN_SECRET` values of at
+least 32 bytes, then create the first organizer with the local operator prompt:
 
 ```bash
-AUTH_SECRET='replace-with-a-private-32-byte-or-longer-value' npm start
+npm run provision:organizer
+npm start
 ```
 
 The API listens on `http://localhost:3000`. All protected requests use:
@@ -16,14 +18,15 @@ The token is signed, not encrypted. Never put passwords or password hashes in
 it. Payment is simulated; the only supported outcomes are `mock-success` and
 `mock-decline`.
 
-## 1. Sign up as an organizer
+## 1. Log in as the provisioned organizer
 
-The default role is `attendee`. Select `organizer` explicitly to manage events.
+Public signup always creates an attendee, even if a client sends another role.
+The first organizer is created only by the local provisioning command above.
 
 ```bash
-curl -s -X POST http://localhost:3000/api/auth/signup \
+curl -s -X POST http://localhost:3000/api/auth/login \
   -H 'content-type: application/json' \
-  -d '{"email":"organizer@example.com","password":"correct-horse-battery","role":"organizer"}'
+  -d '{"email":"<organizer-email>","password":"<organizer-password>"}'
 ```
 
 The response contains a safe user object and a signed token. Save the token in
@@ -38,7 +41,7 @@ Login uses the same credentials and returns a fresh token:
 ```bash
 curl -s -X POST http://localhost:3000/api/auth/login \
   -H 'content-type: application/json' \
-  -d '{"email":"organizer@example.com","password":"correct-horse-battery"}'
+  -d '{"email":"<organizer-email>","password":"<organizer-password>"}'
 ```
 
 `GET /api/auth/me` validates the bearer token and returns the current safe user:
@@ -85,6 +88,25 @@ curl -s -X POST "http://localhost:3000/api/events/$EVENT_ID/unpublish" \
 
 Only the event owner may add tiers or change publication status.
 
+### Authorize staff for an event
+
+An attendee shares their account ID from signup or `GET /api/auth/me` with the
+event organizer. Only the event owner may assign them. Their account keeps its
+attendee role and booking access; the separate assignment adds staff access for
+that event only. Staff can access only assigned events.
+
+```bash
+STAFF_USER_ID='paste-attendee-user-id-here'
+curl -s -X POST "http://localhost:3000/api/events/$EVENT_ID/staff" \
+  -H 'content-type: application/json' \
+  -H "Authorization: Bearer $ORGANIZER_TOKEN" \
+  -d "{\"staffUserId\":\"$STAFF_USER_ID\"}"
+```
+
+Staff use `/checkin.html` to choose an assigned event and paste a ticket code.
+Camera scanning is available when the browser provides built-in QR decoding.
+Displaying ticket QR codes remains pending the original `public/js/qr.js`.
+
 ## 4. Search and retrieve public events
 
 Published event search is public. Search accepts `q`, `city`, `from`, `to`,
@@ -99,16 +121,15 @@ Draft event details are visible only to the authenticated owner.
 
 ## 5. Sign up as an attendee and create a booking
 
+Public signup always creates an attendee, regardless of any role included in
+the request. Save the returned token as `ATTENDEE_TOKEN`, then create a booking
+with the tier ID returned when adding it:
+
 ```bash
 curl -s -X POST http://localhost:3000/api/auth/signup \
   -H 'content-type: application/json' \
-  -d '{"email":"attendee@example.com","password":"correct-horse-battery","role":"attendee"}'
-```
+  -d '{"email":"<attendee-email>","password":"<attendee-password>","role":"organizer"}'
 
-Save the returned token as `ATTENDEE_TOKEN`, then create a booking with the tier
-id returned when adding the tier:
-
-```bash
 ATTENDEE_TOKEN='paste-the-token-here'
 TIER_ID='paste-tier-id'
 curl -s -X POST http://localhost:3000/api/bookings \
