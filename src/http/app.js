@@ -7,6 +7,8 @@ import { Router } from './router.js';
 import { registerApiRoutes } from './apiRoutes.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { openApiDocument } from './openapi.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -36,19 +38,21 @@ function applyCorsHeaders(request, response) {
   if (!ALLOWED_ORIGINS.has(origin)) return;
 
   response.setHeader('Access-Control-Allow-Origin', origin);
-  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 
 function errorStatus(error) {
   if (error.code === 'BAD_REQUEST' || error.code === 'VALIDATION') return 400;
+  if (error.code === 'INVALID') return 400;
   if (
     error.code === 'UNAUTHENTICATED' ||
     error.code === 'INVALID_CREDENTIALS'
   ) return 401;
-  if (error.code === 'EMAIL_TAKEN') return 409;
+  if (error.code === 'EMAIL_TAKEN' || error.code === 'ORGANIZER_ALREADY_EXISTS') return 409;
   if (error.code === 'FORBIDDEN') return 403;
   if (error.code === 'NOT_FOUND') return 404;
+  if (error.code === 'RATE_LIMITED') return 429;
   if (error.code === 'PAYLOAD_TOO_LARGE') return 413;
   if (error.code === 'PAYMENT_DECLINED') return 402;
   if (
@@ -59,7 +63,12 @@ function errorStatus(error) {
     error.code === 'BOOKING_EXPIRED' ||
     error.code === 'EVENT_STARTED' ||
     error.code === 'INVALID_STATE' ||
-    error.code === 'INVALID_TRANSITION'
+    error.code === 'INVALID_TRANSITION' ||
+    error.code === 'CANCELLED' ||
+    error.code === 'REFUNDED' ||
+    error.code === 'WRONG_EVENT' ||
+    error.code === 'NOT_PAID' ||
+    error.code === 'DUPLICATE_CHECKIN'
   ) return 409;
   if (error.code === 'REFUND_FAILED') return 502;
   return 500;
@@ -70,9 +79,19 @@ function writeError(response, error) {
   const code = isDomainError ? error.code : 'INTERNAL_SERVER_ERROR';
   const message = isDomainError ? error.message : 'Internal server error';
   if (!isDomainError) console.error(error);
-  writeJson(response, isDomainError ? errorStatus(error) : 500, {
-    error: { code, message },
-  });
+  const errorBody = { code, message };
+  if (code === 'DUPLICATE_CHECKIN') {
+    errorBody.details = { checkedAt: error.details.checkedAt };
+  }
+  const headers = { 'content-type': 'application/json; charset=utf-8' };
+  if (
+    code === 'RATE_LIMITED' &&
+    Number.isSafeInteger(error.details.retryAfterSeconds)
+  ) {
+    headers['retry-after'] = String(error.details.retryAfterSeconds);
+  }
+  response.writeHead(isDomainError ? errorStatus(error) : 500, headers);
+  response.end(JSON.stringify({ error: errorBody }));
 }
 
 async function readJsonBody(request) {
@@ -150,6 +169,8 @@ export function createApp({
   bookingService,
   waitlistService,
   authService,
+  checkinService,
+  rateLimiter = createRateLimiter(),
 } = {}) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
@@ -158,9 +179,15 @@ export function createApp({
     if (!eventService || !bookingService) {
       throw new DomainError('VALIDATION', 'eventService and bookingService are both required');
     }
-    registerApiRoutes(router, { eventService, bookingService, waitlistService });
+    registerApiRoutes(router, {
+      eventService,
+      bookingService,
+      waitlistService,
+      checkinService,
+      rateLimiter,
+    });
   }
-  if (authService) registerAuthRoutes(router, authService);
+  if (authService) registerAuthRoutes(router, authService, rateLimiter);
   if (!router.hasRoute('GET', '/openapi.json')) {
     router.get('/openapi.json', () => openApiDocument);
   }
@@ -169,6 +196,7 @@ export function createApp({
   }
 
   return createServer(async (request, response) => {
+    applySecurityHeaders(response);
     applyCorsHeaders(request, response);
     if (request.method === 'OPTIONS') {
       response.writeHead(204);
@@ -178,6 +206,9 @@ export function createApp({
 
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (request.method === 'POST' && url.pathname === '/api/checkin') {
+        rateLimiter.consumeCheckin(request);
+      }
       const body = await readJsonBody(request);
       const match = router.match(request.method, url.pathname);
       if (match) {

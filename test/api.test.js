@@ -6,10 +6,14 @@ import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
 import { createAuthService } from '../src/services/authService.js';
+import { createCheckinService } from '../src/services/checkinService.js';
 import { signToken } from '../src/lib/token.js';
+import { signTicketToken } from '../src/lib/ticketToken.js';
 
 const TEST_SECRET = 'build-seven-test-secret-0123456789abcdef';
+const TICKET_SECRET = 'build-nine-ticket-test-secret-0123456789abcdef';
 process.env.AUTH_SECRET = TEST_SECRET;
+process.env.TICKET_TOKEN_SECRET = TICKET_SECRET;
 
 async function withApiServer(run) {
   const repository = new MemoryRepository();
@@ -17,6 +21,7 @@ async function withApiServer(run) {
     eventService: createEventService(repository),
     bookingService: createBookingService(repository, createMockPaymentGateway()),
     authService: createAuthService(repository),
+    checkinService: createCheckinService(repository),
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -29,11 +34,25 @@ async function withApiServer(run) {
   }
 }
 
-async function call(baseUrl, pathname, { method = 'GET', userId, body } = {}) {
+async function call(baseUrl, pathname, {
+  method = 'GET',
+  userId,
+  role,
+  token,
+  body,
+} = {}) {
   const headers = {};
-  if (userId) {
-    const role = userId.startsWith('organizer-') ? 'organizer' : 'attendee';
-    headers.authorization = `Bearer ${signToken({ id: userId, role }, { secret: TEST_SECRET })}`;
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  } else if (userId) {
+    const userRole = role ?? (
+      userId.startsWith('organizer-')
+        ? 'organizer'
+        : userId.startsWith('staff-')
+          ? 'staff'
+          : 'attendee'
+    );
+    headers.authorization = `Bearer ${signToken({ id: userId, role: userRole }, { secret: TEST_SECRET })}`;
   }
   if (body !== undefined) headers['content-type'] = 'application/json';
   return fetch(`${baseUrl}${pathname}`, {
@@ -43,14 +62,38 @@ async function call(baseUrl, pathname, { method = 'GET', userId, body } = {}) {
   });
 }
 
+async function createStaffAccount(baseUrl, email = 'staff@example.com') {
+  const password = 'a-secure-test-password';
+  const response = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, role: 'staff' }),
+  });
+  assert.equal(response.status, 201);
+  const account = await response.json();
+  assert.equal(account.user.role, 'attendee');
+  return { ...account, email, password };
+}
+
+async function loginAccount(baseUrl, account) {
+  const response = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: account.email, password: account.password }),
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
 async function createPublishedEvent(
   baseUrl,
   capacity = 5,
   startsAt = '2027-06-15T17:00:00.000Z',
+  organizerId = 'organizer-1',
 ) {
   const eventResponse = await call(baseUrl, '/api/events', {
     method: 'POST',
-    userId: 'organizer-1',
+    userId: organizerId,
     body: {
       title: 'Lagos Tech Meetup',
       city: 'Lagos',
@@ -61,13 +104,13 @@ async function createPublishedEvent(
   const event = await eventResponse.json();
   const tierResponse = await call(baseUrl, `/api/events/${event.id}/tiers`, {
     method: 'POST',
-    userId: 'organizer-1',
+    userId: organizerId,
     body: { name: 'General', priceCents: 2500, capacity },
   });
   const tier = await tierResponse.json();
   const publishResponse = await call(baseUrl, `/api/events/${event.id}/publish`, {
     method: 'POST',
-    userId: 'organizer-1',
+    userId: organizerId,
   });
   assert.equal(publishResponse.status, 200);
   return { event, tier };
@@ -207,6 +250,243 @@ test('unpublish rejects other organizers and unknown event IDs', async () => {
     });
     assert.equal(missing.status, 404);
     assert.equal((await missing.json()).error.code, 'NOT_FOUND');
+  });
+});
+
+test('event owners authorize attendees as staff and staff see only assigned events', async () => {
+  await withApiServer(async (baseUrl) => {
+    const { event } = await createPublishedEvent(baseUrl);
+    const { event: otherEvent } = await createPublishedEvent(
+      baseUrl, 3, '2027-07-15T17:00:00.000Z', 'organizer-2',
+    );
+    const staffAccount = await createStaffAccount(baseUrl);
+
+    const beforeAssignment = await call(baseUrl, '/api/staff/events', {
+      token: staffAccount.token,
+    });
+    assert.equal(beforeAssignment.status, 200);
+    assert.deepEqual((await beforeAssignment.json()).events, []);
+
+    const assignment = await call(baseUrl, `/api/events/${event.id}/staff`, {
+      method: 'POST',
+      userId: 'organizer-1',
+      body: { staffUserId: staffAccount.user.id },
+    });
+    assert.equal(assignment.status, 201);
+    const assigned = await assignment.json();
+    assert.equal(assigned.eventId, event.id);
+    assert.equal(assigned.staffUserId, staffAccount.user.id);
+    assert.equal(assigned.assignedBy, 'organizer-1');
+    assert.equal(Number.isSafeInteger(assigned.assignedAt), true);
+    const attendeeRoleAfterAssignment = await call(baseUrl, '/api/auth/me', {
+      token: staffAccount.token,
+    });
+    assert.equal((await attendeeRoleAfterAssignment.json()).user.role, 'attendee');
+
+    const refreshedStaffSession = await loginAccount(baseUrl, staffAccount);
+    const assignedEvents = await call(baseUrl, '/api/staff/events', {
+      token: refreshedStaffSession.token,
+    });
+    assert.deepEqual((await assignedEvents.json()).events.map(({ id }) => id), [event.id]);
+
+    const attendee = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'attendee@example.com',
+        password: 'a-secure-test-password',
+      }),
+    });
+    const attendeeAccount = await attendee.json();
+    const attendeeSelfAssignment = await call(baseUrl, `/api/events/${event.id}/staff`, {
+      method: 'POST',
+      token: attendeeAccount.token,
+      body: { staffUserId: attendeeAccount.user.id },
+    });
+    assert.equal(attendeeSelfAssignment.status, 403);
+    assert.equal((await attendeeSelfAssignment.json()).error.code, 'FORBIDDEN');
+
+    const anotherOwnerAssignment = await call(baseUrl, `/api/events/${otherEvent.id}/staff`, {
+      method: 'POST',
+      userId: 'organizer-1',
+      body: { staffUserId: attendeeAccount.user.id },
+    });
+    assert.equal(anotherOwnerAssignment.status, 403);
+    assert.equal((await anotherOwnerAssignment.json()).error.code, 'FORBIDDEN');
+    const attendeeAfterDeniedAssignment = await call(baseUrl, '/api/auth/me', {
+      token: attendeeAccount.token,
+    });
+    assert.equal((await attendeeAfterDeniedAssignment.json()).user.role, 'attendee');
+
+    const otherOrganizer = await call(baseUrl, `/api/events/${event.id}/staff`, {
+      method: 'POST',
+      userId: 'organizer-2',
+      body: { staffUserId: attendeeAccount.user.id },
+    });
+    assert.equal(otherOrganizer.status, 403);
+  });
+});
+
+test('check-in requires assignment and matching event, records once, and preserves duplicate time', async () => {
+  await withApiServer(async (baseUrl) => {
+    const { event, tier } = await createPublishedEvent(
+      baseUrl,
+      4,
+      '2099-06-15T17:00:00.000Z',
+    );
+    const other = await createPublishedEvent(baseUrl, 4, '2099-06-16T17:00:00.000Z');
+    const staffAccount = await createStaffAccount(baseUrl, 'assigned-staff@example.com');
+    const anotherStaff = await createStaffAccount(baseUrl, 'unassigned-staff@example.com');
+
+    for (const assignedEvent of [event, other.event]) {
+      const assignment = await call(baseUrl, `/api/events/${assignedEvent.id}/staff`, {
+        method: 'POST',
+        userId: 'organizer-1',
+        body: { staffUserId: staffAccount.user.id },
+      });
+      assert.equal(assignment.status, 201);
+    }
+    const anotherAssignment = await call(baseUrl, `/api/events/${other.event.id}/staff`, {
+      method: 'POST',
+      userId: 'organizer-1',
+      body: { staffUserId: anotherStaff.user.id },
+    });
+    assert.equal(anotherAssignment.status, 201);
+    const staffSession = await loginAccount(baseUrl, staffAccount);
+    const anotherStaffSession = await loginAccount(baseUrl, anotherStaff);
+
+    const bookingResponse = await call(baseUrl, '/api/bookings', {
+      method: 'POST',
+      userId: 'attendee-1',
+      body: { tierId: tier.id, quantity: 1 },
+    });
+    const booking = await bookingResponse.json();
+    const payment = await call(baseUrl, `/api/bookings/${booking.reference}/pay`, {
+      method: 'POST',
+      userId: 'attendee-1',
+      body: { paymentToken: 'mock-success' },
+    });
+    assert.equal(payment.status, 200);
+
+    const codeResponse = await call(
+      baseUrl,
+      `/api/bookings/${booking.reference}/ticket`,
+      { userId: 'attendee-1' },
+    );
+    assert.equal(codeResponse.status, 200);
+    const { ticketToken } = await codeResponse.json();
+
+    const anotherAttendeeToken = await call(
+      baseUrl,
+      `/api/bookings/${booking.reference}/ticket`,
+      { userId: 'attendee-2' },
+    );
+    assert.equal(anotherAttendeeToken.status, 403);
+    assert.equal((await anotherAttendeeToken.json()).error.code, 'FORBIDDEN');
+
+    const attendeeWithoutAssignment = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      userId: 'attendee-2',
+      body: { eventId: event.id, ticketToken },
+    });
+    assert.equal(attendeeWithoutAssignment.status, 403);
+    assert.equal((await attendeeWithoutAssignment.json()).error.code, 'FORBIDDEN');
+
+    const wrongEvent = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: staffSession.token,
+      body: { eventId: other.event.id, ticketToken },
+    });
+    assert.equal(wrongEvent.status, 409);
+    assert.equal((await wrongEvent.json()).error.code, 'WRONG_EVENT');
+
+    const unassigned = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: anotherStaffSession.token,
+      body: { eventId: event.id, ticketToken },
+    });
+    assert.equal(unassigned.status, 403);
+    assert.equal((await unassigned.json()).error.code, 'FORBIDDEN');
+
+    const checkedIn = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: staffSession.token,
+      body: { eventId: event.id, ticketToken },
+    });
+    assert.equal(checkedIn.status, 200);
+    const result = await checkedIn.json();
+    assert.equal(result.status, 'checked_in');
+
+    const duplicate = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: staffSession.token,
+      body: { eventId: event.id, ticketToken },
+    });
+    assert.equal(duplicate.status, 409);
+    const duplicateError = await duplicate.json();
+    assert.equal(duplicateError.error.code, 'DUPLICATE_CHECKIN');
+    assert.equal(duplicateError.error.details.checkedAt, result.checkedAt);
+
+    const invalidCode = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: staffSession.token,
+      body: { eventId: event.id, ticketToken: 'forged' },
+    });
+    assert.equal(invalidCode.status, 400);
+    assert.equal((await invalidCode.json()).error.code, 'INVALID');
+
+    const unpaidBooking = await call(baseUrl, '/api/bookings', {
+      method: 'POST',
+      userId: 'attendee-1',
+      body: { tierId: tier.id, quantity: 1 },
+    });
+    const unpaid = await unpaidBooking.json();
+    const unpaidCode = signTicketToken({
+      bookingReference: unpaid.reference,
+      issuedAt: Date.now(),
+    }, { secret: TICKET_SECRET });
+    const unpaidCheckin = await call(baseUrl, '/api/checkin', {
+      method: 'POST',
+      token: staffSession.token,
+      body: { eventId: event.id, ticketToken: unpaidCode },
+    });
+    assert.equal(unpaidCheckin.status, 409);
+    assert.equal((await unpaidCheckin.json()).error.code, 'NOT_PAID');
+
+    const cancelledBookingResponse = await call(baseUrl, '/api/bookings', {
+      method: 'POST',
+      userId: 'attendee-1',
+      body: { tierId: tier.id, quantity: 1 },
+    });
+    const cancelledBooking = await cancelledBookingResponse.json();
+    await call(baseUrl, `/api/bookings/${cancelledBooking.reference}/cancel`, {
+      method: 'POST', userId: 'attendee-1',
+    });
+    const cancelledTicket = await call(
+      baseUrl,
+      `/api/bookings/${cancelledBooking.reference}/ticket`,
+      { userId: 'attendee-1' },
+    );
+    assert.equal(cancelledTicket.status, 409);
+
+    const refundedBookingResponse = await call(baseUrl, '/api/bookings', {
+      method: 'POST',
+      userId: 'attendee-1',
+      body: { tierId: tier.id, quantity: 1 },
+    });
+    const refundedBooking = await refundedBookingResponse.json();
+    await call(baseUrl, `/api/bookings/${refundedBooking.reference}/pay`, {
+      method: 'POST', userId: 'attendee-1', body: { paymentToken: 'mock-success' },
+    });
+    await call(baseUrl, `/api/bookings/${refundedBooking.reference}/cancel`, {
+      method: 'POST', userId: 'attendee-1',
+    });
+    const refundedTicket = await call(
+      baseUrl,
+      `/api/bookings/${refundedBooking.reference}/ticket`,
+      { userId: 'attendee-1' },
+    );
+    assert.equal(refundedTicket.status, 409);
   });
 });
 

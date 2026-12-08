@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api } from '../api/api.js';
+import { useAuth } from '../auth/useAuth.js';
 import { Feedback, Loading } from '../components/SiteLayout.jsx';
 import { formatDate, formatMoney } from '../lib/format.js';
+import { generateTicketQr, ticketDisplayReducer } from '../lib/ticketQr.js';
 
 function fetchTicketData() {
   return Promise.all([
@@ -11,6 +13,7 @@ function fetchTicketData() {
 }
 
 export default function MyTickets() {
+  const { user } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -19,11 +22,25 @@ export default function MyTickets() {
   const [offerNow, setOfferNow] = useState(null);
   const [refundPreview, setRefundPreview] = useState(null);
   const [error, setError] = useState('');
+  const [ticketDisplay, dispatchTicketDisplay] = useReducer(ticketDisplayReducer, {});
+  const [ticketWorkingReference, setTicketWorkingReference] = useState('');
+  const [ticketError, setTicketError] = useState('');
+  const [ticketErrorReference, setTicketErrorReference] = useState('');
+  const paidReferences = useRef(new Set());
+  const ticketRequestId = useRef(0);
+  const componentActive = useRef(false);
 
   const loadData = useCallback(async () => {
     try {
       const [nextBookings, nextOffers] = await fetchTicketData();
+      paidReferences.current = new Set(
+        nextBookings.filter((booking) => booking.status === 'paid').map((booking) => booking.reference),
+      );
       setBookings(nextBookings);
+      const eligibleReferences = new Set(
+        nextBookings.filter((booking) => booking.status === 'paid').map((booking) => booking.reference),
+      );
+      dispatchTicketDisplay({ type: 'retain-paid', references: eligibleReferences });
       setOffers(nextOffers);
       setOfferNow(Date.now());
     } catch (cause) {
@@ -38,7 +55,14 @@ export default function MyTickets() {
     fetchTicketData()
       .then(([nextBookings, nextOffers]) => {
         if (active) {
+          paidReferences.current = new Set(
+            nextBookings.filter((booking) => booking.status === 'paid').map((booking) => booking.reference),
+          );
           setBookings(nextBookings);
+          const eligibleReferences = new Set(
+            nextBookings.filter((booking) => booking.status === 'paid').map((booking) => booking.reference),
+          );
+          dispatchTicketDisplay({ type: 'retain-paid', references: eligibleReferences });
           setOffers(nextOffers);
           setOfferNow(Date.now());
         }
@@ -50,6 +74,14 @@ export default function MyTickets() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    componentActive.current = true;
+    return () => {
+      componentActive.current = false;
+      ticketRequestId.current += 1;
+    };
   }, []);
 
   useEffect(() => {
@@ -93,6 +125,63 @@ export default function MyTickets() {
     } finally {
       setWorkingOfferId('');
     }
+  }
+
+  async function showTicket(reference) {
+    const booking = bookings.find((item) => item.reference === reference);
+    if (!booking || booking.status !== 'paid' || ticketWorkingReference) return;
+    const ownerId = user?.id;
+    const requestId = ++ticketRequestId.current;
+    setTicketWorkingReference(reference);
+    setTicketError('');
+    setTicketErrorReference('');
+
+    const requestIsCurrent = () => (
+      componentActive.current &&
+      ticketRequestId.current === requestId &&
+      ownerId &&
+      user?.id === ownerId &&
+      paidReferences.current.has(reference)
+    );
+
+    try {
+      let ticket = ticketDisplay[reference];
+      if (!ticket) {
+        const result = await api.getTicketToken(reference);
+        if (!requestIsCurrent()) return;
+        ticket = { token: result.ticketToken, qrImage: '' };
+        dispatchTicketDisplay({ type: 'store', reference, token: ticket.token });
+      } else {
+        dispatchTicketDisplay({ type: 'show', reference });
+      }
+      if (!ticket.qrImage) {
+        try {
+          const qrImage = await generateTicketQr(booking, ticket.token);
+          if (!requestIsCurrent()) return;
+          ticket = { ...ticket, qrImage };
+          dispatchTicketDisplay({ type: 'qr-ready', reference, qrImage });
+        } catch {
+          if (requestIsCurrent()) {
+            setTicketError('QR generation failed. You can still use the signed ticket code below for manual check-in.');
+            setTicketErrorReference(reference);
+          }
+        }
+      }
+    } catch (cause) {
+      if (requestIsCurrent()) {
+        setTicketError(cause.message || 'Could not load this ticket. Please try again.');
+        setTicketErrorReference(reference);
+      }
+    } finally {
+      if (componentActive.current && ticketRequestId.current === requestId) {
+        setTicketWorkingReference('');
+      }
+    }
+  }
+
+  function hideTicket(reference) {
+    dispatchTicketDisplay({ type: 'hide', reference });
+    setTicketErrorReference((current) => (current === reference ? '' : current));
   }
 
   return (
@@ -200,7 +289,54 @@ export default function MyTickets() {
                     </button>
                   )
                 )}
+                {booking.status === 'paid' && (
+                  ticketDisplay[booking.reference]?.visible ? (
+                    <button
+                      className="button button-outline"
+                      onClick={() => hideTicket(booking.reference)}
+                      type="button"
+                    >
+                      Hide ticket
+                    </button>
+                  ) : (
+                    <button
+                      className="button button-primary"
+                      disabled={ticketWorkingReference !== ''}
+                      onClick={() => showTicket(booking.reference)}
+                      type="button"
+                    >
+                      {ticketWorkingReference === booking.reference
+                        ? 'Loading ticket…'
+                        : ticketDisplay[booking.reference] ? 'Show ticket' : 'Load ticket'}
+                    </button>
+                  )
+                )}
               </div>
+              {booking.status === 'paid' && ticketDisplay[booking.reference]?.visible && (
+                <section className="ticket-token-panel" aria-label={`Ticket code for ${booking.event?.title ?? 'event'}`}>
+                  <h3>Ticket code</h3>
+                  <p className="muted">
+                    Present this QR code to staff, or use the signed code below for manual check-in.
+                  </p>
+                  {ticketDisplay[booking.reference].qrImage && (
+                    <img
+                      className="ticket-qr-image"
+                      src={ticketDisplay[booking.reference].qrImage}
+                      alt={`QR code for ticket to ${booking.event?.title ?? 'event'}`}
+                      width="288"
+                      height="288"
+                      decoding="async"
+                    />
+                  )}
+                  <code className="ticket-token-value">{ticketDisplay[booking.reference].token}</code>
+                </section>
+              )}
+              {booking.status === 'paid' && ticketWorkingReference === booking.reference && (
+                <p className="ticket-token-message" role="status">Retrieving your ticket code…</p>
+              )}
+              {booking.status === 'paid' && ticketErrorReference === booking.reference && ticketError && ticketWorkingReference === '' && (
+                <p className="ticket-token-message" role="alert">{ticketError}</p>
+              )}
             </article>
           ))}
         </div>

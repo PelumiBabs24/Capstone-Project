@@ -11,7 +11,8 @@
     "benchmark": "node scripts/benchmark-lookup.js",
     "seed": "node scripts/seed.js",
     "oversell": "node scripts/oversell-demo.js",
+    "provision:organizer": "node --env-file=.env scripts/provision-organizer.js",
     "test": "node --test",
-    "start": "node src/server.js"
+    "start": "node --env-file=.env src/server.js"
   }
 }

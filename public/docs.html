@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Event Ticketing API</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/docs.js"></script>
 </head>
 <body>
-  <div id="app"></div>
-
-  <script type="module">
-    import { createApiReference } from 'https://cdn.jsdelivr.net/npm/@scalar/api-reference/esm.js';
-
-    createApiReference('#app', {
-      url: '/openapi.json'
-    });
-  </script>
+  <main>
+    <p class="eyebrow">API reference</p>
+    <h1>Event Ticketing API</h1>
+    <p><a href="/openapi.json">Open the OpenAPI 3.1 document</a></p>
+    <p id="docs-status" role="status" aria-live="polite">Loading API reference…</p>
+    <pre id="api-document"></pre>
+  </main>
 </body>
 </html>

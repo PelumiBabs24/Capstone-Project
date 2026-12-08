@@ -17,8 +17,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** To keep my bookings private.
 - **Priority:** Must
 - **Target Build:** 7
-- **Backend/API:** Completed in Build 7 with scrypt password hashes, expiring HS256 bearer tokens, normalized unique emails and server-side role checks.
-- **Frontend:** Completed in Build 7 with login/signup, session revalidation and role-protected pages.
+- **Backend/API:** Completed in Build 7 with attendee-only public signup, scrypt password hashes, expiring HS256 bearer tokens, normalized unique emails and server-side role checks.
+- **Frontend:** Login/signup, session revalidation and role-protected pages are available.
 - **Acceptance criteria:**
   - **Given** a new email and a password of at least 8 characters, **When** a visitor signs up, **Then** an attendee account is created, the password is stored only as a hash, and a signed token is returned.
   - **Given** an email that is already registered, **When** someone signs up with it, **Then** the request is rejected with `EMAIL_TAKEN`.
@@ -211,13 +211,13 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** I can admit the right people.
 - **Priority:** Must
 - **Target Build:** 9
-- **Backend/API:** Future Build 9 functionality. Existing bookings do not generate signed QR ticket tokens.
-- **Frontend:** Future Build 9 staff check-in page and QR display on attendee tickets. Build 6 has no QR codes or check-in screen.
+- **Backend/API:** Build 9 implements owner-only staff assignments, owner-only signed ticket-token issuance, and staff check-in limited to assigned events. An attendee without an assignment receives `FORBIDDEN`; authorized accounts keep their attendee role and booking access.
+- **Frontend:** Build 9 provides a staff sign-in, assigned-event selector, manual ticket-code entry, and built-in browser camera decoding where supported. The attendee QR display remains blocked until the original `public/js/qr.js` encoder is supplied.
 - **Acceptance criteria:**
   - **Given** a paid booking, **When** staff scan its signed QR code, **Then** the booking is checked in and the check-in time is recorded.
   - **Given** a QR code for a different event, **When** staff scan it at this event, **Then** it is rejected.
-  - **Given** an attendee account, **When** it tries to scan a ticket through the staff endpoint, **Then** the request is rejected with `FORBIDDEN`.
-  - **Given** a valid staff account and paid booking, **When** the booking's QR is presented, **Then** exactly one valid check-in is recorded.
+  - **Given** an attendee without an assignment, **When** they try to scan through the staff endpoint, **Then** the request is rejected with `FORBIDDEN`.
+  - **Given** an attendee account assigned by the event owner and a paid booking, **When** its signed code is entered or scanned, **Then** exactly one valid check-in is recorded for that assigned event.
 
 ## S15 — Forged and repeated ticket scans are rejected
 
@@ -226,8 +226,8 @@ Each Build is one sprint. The target Build column identifies the builds that fin
 - **Why:** Nobody should get in twice or enter with a fake ticket.
 - **Priority:** Must
 - **Target Build:** 9
-- **Backend/API:** Future Build 9 functionality. No ticket signature, check-in state or atomic duplicate check exists in current builds.
-- **Frontend:** Future Build 9 functionality. Build 6 mock checkout does not issue ticket tokens.
+- **Backend/API:** Build 9 signs and verifies ticket codes, rejects invalid and ineligible bookings, and atomically records check-in and duplicate time in SQLite. The in-memory repository has the same eligibility rules.
+- **Frontend:** Build 9 reports invalid, ineligible and duplicate scans on the check-in screen. Displaying a QR on the attendee tickets page remains blocked pending the original encoder file.
 - **Acceptance criteria:**
   - **Given** a QR code that was edited or made up, **When** staff scan it, **Then** it is rejected as invalid.
   - **Given** a valid code that has already been scanned, **When** it is scanned again, **Then** it is rejected as a duplicate and the response shows the first check-in time.

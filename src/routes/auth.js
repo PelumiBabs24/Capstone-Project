@@ -2,7 +2,7 @@ import { Router } from '../http/router.js';
 import { requireUser } from '../http/guards.js';
 import { DomainError } from '../domain/errors.js';
 
-export function registerAuthRoutes(router, authService) {
+export function registerAuthRoutes(router, authService, rateLimiter) {
   if (!(router instanceof Router)) {
     throw new DomainError('VALIDATION', 'router must be a Router');
   }
@@ -19,10 +19,20 @@ export function registerAuthRoutes(router, authService) {
     statusCode: 201,
     body: await authService.signup(body),
   }));
-  router.post('/api/auth/login', async ({ body }) => ({
-    statusCode: 200,
-    body: await authService.login(body),
-  }));
+  router.post('/api/auth/login', async ({ request, body }) => {
+    rateLimiter?.assertLoginAllowed(request);
+    try {
+      return {
+        statusCode: 200,
+        body: await authService.login(body),
+      };
+    } catch (error) {
+      if (error?.code === 'INVALID_CREDENTIALS') {
+        rateLimiter?.recordLoginFailure(request);
+      }
+      throw error;
+    }
+  });
   router.get('/api/auth/me', async ({ request }) => ({
     user: await authService.getCurrentUser(requireUser(request).sub),
   }));

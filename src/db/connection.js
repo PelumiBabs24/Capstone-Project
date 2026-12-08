@@ -40,6 +40,47 @@ function migrateBookings(database) {
   if (!columns.has('expired_at')) {
     database.exec('ALTER TABLE bookings ADD COLUMN expired_at INTEGER');
   }
+  if (!columns.has('checked_at')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN checked_at INTEGER');
+  }
+
+  const { sql } = database.prepare(`
+    SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'bookings'
+  `).get();
+  if (!sql.includes("'checked_in'")) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec(`
+        CREATE TABLE bookings_build9 (
+          id TEXT PRIMARY KEY,
+          reference TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+          quantity INTEGER NOT NULL CHECK (quantity >= 1 AND quantity <= 10),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+          status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')),
+          created_at INTEGER,
+          refund_amount_cents INTEGER CHECK (refund_amount_cents IS NULL OR refund_amount_cents >= 0),
+          expired_at INTEGER,
+          checked_at INTEGER
+        );
+        INSERT INTO bookings_build9 (
+          id, reference, user_id, tier_id, quantity, amount_cents, status,
+          created_at, refund_amount_cents, expired_at, checked_at
+        )
+        SELECT
+          id, reference, user_id, tier_id, quantity, amount_cents, status,
+          created_at, refund_amount_cents, expired_at, checked_at
+        FROM bookings;
+        DROP TABLE bookings;
+        ALTER TABLE bookings_build9 RENAME TO bookings;
+      `);
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
 }
 
 export function createDatabase(databasePath = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH) {

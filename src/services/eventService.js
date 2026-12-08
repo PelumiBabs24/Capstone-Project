@@ -7,6 +7,7 @@ import {
 } from '../domain/inventory.js';
 import { searchEvents } from '../domain/eventSearch.js';
 import { DomainError } from '../domain/errors.js';
+import { systemClock } from '../lib/clock.js';
 import { loadDomainStore } from './domainStore.js';
 
 function requireOwner(event, userId) {
@@ -15,7 +16,7 @@ function requireOwner(event, userId) {
   }
 }
 
-export function createEventService(repository) {
+export function createEventService(repository, { clock = systemClock } = {}) {
   return {
     async createEvent(input, organizerId) {
       const store = await loadDomainStore(repository);
@@ -68,6 +69,53 @@ export function createEventService(repository) {
       const store = await loadDomainStore(repository);
       return listEventSummaries(store, { publishedOnly: false })
         .filter((event) => event.organizerId === organizerId);
+    },
+
+    async assignStaff(eventId, staffUserId, organizerId) {
+      const event = await repository.findEventById(eventId);
+      if (!event) throw new DomainError('NOT_FOUND', 'Event not found');
+      requireOwner(event, organizerId);
+      if (typeof staffUserId !== 'string' || staffUserId.trim() === '') {
+        throw new DomainError('VALIDATION', 'staffUserId is required');
+      }
+      const staffUser = await repository.findUserById(staffUserId);
+      if (!staffUser) throw new DomainError('NOT_FOUND', 'Staff user not found');
+      if (!['attendee', 'staff'].includes(staffUser.role)) {
+        throw new DomainError('VALIDATION', 'Only attendee accounts can be assigned as event staff');
+      }
+      const assignment = await repository.createStaffAssignment({
+        eventId,
+        staffUserId,
+        assignedBy: organizerId,
+        assignedAt: clock.now(),
+      });
+      if (!assignment) {
+        throw new DomainError('INVALID_STATE', 'This account cannot be authorized as event staff');
+      }
+      return assignment;
+    },
+
+    async removeStaff(eventId, staffUserId, organizerId) {
+      const event = await repository.findEventById(eventId);
+      if (!event) throw new DomainError('NOT_FOUND', 'Event not found');
+      requireOwner(event, organizerId);
+      if (typeof staffUserId !== 'string' || staffUserId.trim() === '') {
+        throw new DomainError('VALIDATION', 'staffUserId is required');
+      }
+      const removed = await repository.deleteStaffAssignment(eventId, staffUserId);
+      if (!removed) throw new DomainError('NOT_FOUND', 'Staff assignment not found');
+      return { eventId, staffUserId, removed: true };
+    },
+
+    async listEventStaff(eventId, organizerId) {
+      const event = await repository.findEventById(eventId);
+      if (!event) throw new DomainError('NOT_FOUND', 'Event not found');
+      requireOwner(event, organizerId);
+      return repository.listStaffAssignments(eventId);
+    },
+
+    async listAssignedStaffEvents(staffUserId) {
+      return repository.listEventsAssignedToStaff(staffUserId);
     },
 
     async listEvents(criteria = {}) {

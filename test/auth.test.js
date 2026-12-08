@@ -141,24 +141,24 @@ test('signup and login reject null request bodies and accept valid credentials',
   });
 });
 
-test('signup accepts all roles, validates fields, and rejects case-insensitive duplicates', async () => {
+test('public signup always creates attendees and ignores client role requests', async () => {
   await withApi(async (baseUrl) => {
     for (const [email, role] of [
       ['organizer@example.com', 'organizer'],
       ['staff@example.com', 'staff'],
+      ['admin@example.com', 'admin'],
     ]) {
       const response = await request(baseUrl, '/api/auth/signup', {
         method: 'POST',
         body: { email, password: 'password8', role },
       });
       assert.equal(response.status, 201);
-      assert.equal((await response.json()).user.role, role);
+      assert.equal((await response.json()).user.role, 'attendee', `${role} request`);
     }
 
     for (const invalidBody of [
       { email: 'not-an-email', password: 'password8' },
       { email: 'valid@example.com', password: 'short' },
-      { email: 'valid@example.com', password: 'password8', role: 'admin' },
     ]) {
       const invalid = await request(baseUrl, '/api/auth/signup', {
         method: 'POST',
@@ -175,6 +175,37 @@ test('signup accepts all roles, validates fields, and rejects case-insensitive d
     });
     assert.equal(duplicate.status, 409);
     assert.equal((await duplicate.json()).error.code, 'EMAIL_TAKEN');
+  });
+});
+
+test('first organizer provisioning is operator-only service work and succeeds only once', async () => {
+  const repository = new MemoryRepository();
+  const authService = createAuthService(repository);
+  const first = await authService.provisionFirstOrganizer({
+    email: 'operator-created@example.com',
+    password: 'a-private-password',
+  });
+  assert.equal(first.role, 'organizer');
+  const stored = await repository.findUserByEmail(first.email);
+  assert.notEqual(stored.passwordHash, 'a-private-password');
+  assert.equal(await verifyPassword('a-private-password', stored.passwordHash), true);
+  await assert.rejects(
+    () => authService.provisionFirstOrganizer({
+      email: 'second-organizer@example.com',
+      password: 'another-private-password',
+    }),
+    (error) => error.code === 'ORGANIZER_ALREADY_EXISTS',
+  );
+});
+
+test('organizer provisioning has no public HTTP endpoint', async () => {
+  await withApi(async (baseUrl) => {
+    const response = await request(baseUrl, '/api/auth/provision-organizer', {
+      method: 'POST',
+      body: { email: 'untrusted@example.com', password: 'untrusted-password' },
+    });
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error.code, 'NOT_FOUND');
   });
 });
 
@@ -242,11 +273,16 @@ test('protected API rejects missing, modified, expired and wrong-role tokens', a
 
 test('API enforces roles and ownership through organizer and attendee workflows', async () => {
   await withApi(async (baseUrl) => {
-    const organizerA = await signup(baseUrl, 'organizer-a@example.com', 'organizer');
-    const organizerB = await signup(baseUrl, 'organizer-b@example.com', 'organizer');
+    const organizerA = {
+      token: signToken({ id: 'organizer-a', role: 'organizer' }, { secret: TEST_SECRET }),
+    };
+    const organizerB = {
+      token: signToken({ id: 'organizer-b', role: 'organizer' }, { secret: TEST_SECRET }),
+    };
     const attendeeA = await signup(baseUrl, 'attendee-a@example.com');
     const attendeeB = await signup(baseUrl, 'attendee-b@example.com');
     const staff = await signup(baseUrl, 'staff-a@example.com', 'staff');
+    assert.equal(staff.user.role, 'attendee');
 
     const createdEvent = await request(baseUrl, '/api/events', {
       method: 'POST',
@@ -327,9 +363,22 @@ test('API enforces roles and ownership through organizer and attendee workflows'
       token: staff.token,
       body: { tierId: tier.id, quantity: 1 },
     });
-    assert.equal(staffBooking.status, 403);
+    assert.equal(staffBooking.status, 201);
     const staffEvents = await request(baseUrl, '/api/my/events', { token: staff.token });
     assert.equal(staffEvents.status, 403);
+
+    const unassignedStaffEvents = await request(baseUrl, '/api/staff/events', {
+      token: staff.token,
+    });
+    assert.equal(unassignedStaffEvents.status, 200);
+    assert.deepEqual((await unassignedStaffEvents.json()).events, []);
+
+    const organizerBooking = await request(baseUrl, '/api/bookings', {
+      method: 'POST',
+      token: organizerA.token,
+      body: { tierId: tier.id, quantity: 1 },
+    });
+    assert.equal(organizerBooking.status, 403);
 
     const otherOrganizerPublish = await request(baseUrl, `/api/events/${event.id}/publish`, {
       method: 'POST',

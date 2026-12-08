@@ -21,7 +21,7 @@ export const openApiDocument = {
     title: 'Event Ticketing API',
     version: '1.0.0',
     description:
-      'Build 8 REST API for event discovery, authentication, ticket booking, refunds, timed waitlist offers, and booking expiry. SQLite persists application data. Protected operations use signed bearer tokens and enforce roles and ownership. Payments and refunds use mock payment tokens only; the application does not receive real card numbers. Money is represented as whole integers in the smallest currency unit (cents). Errors use { "error": { "code": "...", "message": "..." } }.',
+      'Build 9 REST API for event discovery, authentication, ticket booking, refunds, waitlists, and assigned-staff check-in. SQLite persists application data. Protected operations use signed bearer tokens and enforce roles, ownership, and event-staff assignments. Ticket codes are HMAC-signed and contain no personal data. Payments and refunds use mock payment tokens only; the application does not receive real card numbers. Money is represented as whole integers in the smallest currency unit (cents). Errors use { "error": { "code": "...", "message": "..." } }.',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local development server' }],
   tags: [
@@ -30,16 +30,18 @@ export const openApiDocument = {
     { name: 'Events', description: 'Create, publish, and search events.' },
     { name: 'Bookings', description: 'Book, pay, cancel, and receive policy-based refunds for tickets.' },
     { name: 'Waitlist', description: 'Join sold-out ticket waitlists and accept time-limited offers.' },
+    { name: 'Staff', description: 'List assigned events and atomically check in paid tickets.' },
   ],
   paths: {
     '/api/auth/signup': {
       post: {
         tags: ['Authentication'],
         summary: 'Create an account',
+        description: 'Public signup creates an attendee account. Any client-supplied role is ignored; organizer accounts are created with the local provisioning command, and event owners authorize staff through event assignments.',
         requestBody: { required: true, ...json(ref('SignupRequest')) },
         responses: {
           '201': { description: 'Account created with a signed token.', ...json(ref('AuthResponse')) },
-          '400': errorResponse('Invalid email, password, or role.', ['VALIDATION']),
+          '400': errorResponse('Invalid email or password.', ['VALIDATION']),
           '409': errorResponse('Email is already registered.', ['EMAIL_TAKEN']),
         },
       },
@@ -53,6 +55,7 @@ export const openApiDocument = {
           '200': { description: 'Authenticated account and signed token.', ...json(ref('AuthResponse')) },
           '400': errorResponse('Invalid request input.', ['VALIDATION']),
           '401': errorResponse('Email or password is incorrect.', ['INVALID_CREDENTIALS']),
+          '429': errorResponse('Too many failed login attempts. Retry after the response header interval.', ['RATE_LIMITED']),
         },
       },
     },
@@ -208,6 +211,85 @@ export const openApiDocument = {
         },
       },
     },
+    '/api/events/{id}/staff': {
+      get: {
+        tags: ['Events'],
+        summary: 'List staff assigned to an event',
+        description: 'Only the organizer who owns the event can view its staff assignments.',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Event identifier.' },
+        ],
+        responses: {
+          '200': { description: 'Assigned staff IDs and assignment timestamps.', ...json(ref('StaffAssignmentList')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Only the event owner may list staff assignments.', ['FORBIDDEN']),
+          '404': errorResponse('Event does not exist.', ['NOT_FOUND']),
+        },
+      },
+      post: {
+        tags: ['Events'],
+        summary: 'Assign a staff account to an event',
+        description: 'Only the event owner may authorize an existing attendee for this event. The account retains its attendee role and gains staff access only to assigned events. Obtain the user ID from the attendee’s signup or login response, or GET /api/auth/me.',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Event identifier.' },
+        ],
+        requestBody: { required: true, ...json(ref('StaffAssignmentRequest')) },
+        responses: {
+          '201': { description: 'Staff assignment created.', ...json(ref('StaffAssignment')) },
+          '400': errorResponse('Invalid staff user ID or target is not a staff user.', ['VALIDATION']),
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Only the event owner may assign staff.', ['FORBIDDEN']),
+          '404': errorResponse('Event or staff user does not exist.', ['NOT_FOUND']),
+        },
+      },
+    },
+    '/api/events/{id}/staff/{staffUserId}': {
+      delete: {
+        tags: ['Events'],
+        summary: 'Remove a staff assignment',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Event identifier.' },
+          { name: 'staffUserId', in: 'path', required: true, schema: { type: 'string' }, description: 'Staff user ID.' },
+        ],
+        responses: {
+          '200': { description: 'Staff assignment removed.', ...json(ref('StaffAssignmentRemoval')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Only the event owner may remove staff assignments.', ['FORBIDDEN']),
+          '404': errorResponse('Event or assignment does not exist.', ['NOT_FOUND']),
+        },
+      },
+    },
+    '/api/staff/events': {
+      get: {
+        tags: ['Staff'],
+        summary: 'List events assigned to the authenticated staff member',
+        security: bearerSecurity,
+        responses: {
+          '200': { description: 'Only the caller’s assigned events.', ...json(ref('StaffEventList')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+        },
+      },
+    },
+    '/api/checkin': {
+      post: {
+        tags: ['Staff'],
+        summary: 'Check in a paid ticket',
+        description: 'Requires an authenticated staff user assigned to the selected event. The atomic update verifies that the booking belongs to that event, remains paid, and has not already been checked in.',
+        security: bearerSecurity,
+        requestBody: { required: true, ...json(ref('CheckinRequest')) },
+        responses: {
+          '200': { description: 'Admission recorded with check-in time.', ...json(ref('CheckinResult')) },
+          '400': errorResponse('Malformed request or invalid/forged ticket code.', ['VALIDATION', 'INVALID']),
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Caller is not assigned to the selected event.', ['FORBIDDEN']),
+          '409': errorResponse('Ticket is for another event, unpaid, cancelled, refunded, or already checked in. Duplicate responses include the original check-in time.', ['WRONG_EVENT', 'NOT_PAID', 'CANCELLED', 'REFUNDED', 'DUPLICATE_CHECKIN']),
+          '429': errorResponse('Too many check-in requests from this IP. Retry after the Retry-After response header interval.', ['RATE_LIMITED']),
+        },
+      },
+    },
     '/api/events/{id}': {
       get: {
         tags: ['Events'],
@@ -328,6 +410,24 @@ export const openApiDocument = {
           '403': errorResponse('Caller does not own the booking.', ['FORBIDDEN']),
           '404': errorResponse('Booking does not exist.', ['NOT_FOUND']),
           '500': errorResponse('Unexpected server error.', ['INTERNAL_SERVER_ERROR']),
+        },
+      },
+    },
+    '/api/bookings/{reference}/ticket': {
+      get: {
+        tags: ['Bookings'],
+        summary: 'Issue a signed ticket code',
+        description: 'Only the attendee who owns a paid booking can obtain its signed ticket code. The payload contains only the booking reference and issued-at timestamp.',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'reference', in: 'path', required: true, schema: { type: 'string' }, description: 'Booking reference.' },
+        ],
+        responses: {
+          '200': { description: 'Signed ticket code.', ...json(ref('TicketTokenResponse')) },
+          '401': errorResponse('Missing or invalid bearer token.', ['UNAUTHENTICATED']),
+          '403': errorResponse('Caller does not own the booking.', ['FORBIDDEN']),
+          '404': errorResponse('Booking does not exist.', ['NOT_FOUND']),
+          '409': errorResponse('Only paid bookings have a valid ticket code.', ['INVALID_STATE']),
         },
       },
     },
@@ -474,7 +574,6 @@ export const openApiDocument = {
         properties: {
           email: { type: 'string', format: 'email' },
           password: { type: 'string', minLength: 8, writeOnly: true },
-          role: { type: 'string', enum: ['attendee', 'organizer', 'staff'], default: 'attendee' },
         },
       },
       LoginRequest: {
@@ -522,8 +621,87 @@ export const openApiDocument = {
             properties: {
               code: { type: 'string' },
               message: { type: 'string' },
+              details: {
+                type: 'object',
+                properties: {
+                  checkedAt: {
+                    type: ['integer', 'null'],
+                    description: 'Original check-in time as Unix milliseconds, present for duplicate scans.',
+                  },
+                },
+              },
             },
           },
+        },
+      },
+      StaffAssignmentRequest: {
+        type: 'object',
+        required: ['staffUserId'],
+        additionalProperties: false,
+        properties: { staffUserId: { type: 'string', minLength: 1 } },
+      },
+      StaffAssignment: {
+        type: 'object',
+        required: ['eventId', 'staffUserId', 'assignedBy', 'assignedAt'],
+        properties: {
+          eventId: { type: 'string' },
+          staffUserId: { type: 'string' },
+          assignedBy: { type: 'string' },
+          assignedAt: { type: 'integer', description: 'Assignment time as Unix milliseconds.' },
+        },
+      },
+      StaffAssignmentList: {
+        type: 'object',
+        required: ['staff'],
+        properties: { staff: { type: 'array', items: ref('StaffAssignment') } },
+      },
+      StaffAssignmentRemoval: {
+        type: 'object',
+        required: ['eventId', 'staffUserId', 'removed'],
+        properties: {
+          eventId: { type: 'string' },
+          staffUserId: { type: 'string' },
+          removed: { type: 'boolean', const: true },
+        },
+      },
+      StaffEvent: {
+        type: 'object',
+        required: ['id', 'title', 'city', 'venue', 'startsAt', 'status'],
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          city: { type: 'string' },
+          venue: { type: 'string' },
+          startsAt: { type: 'string', format: 'date-time' },
+          status: { type: 'string', enum: ['draft', 'published'] },
+        },
+      },
+      StaffEventList: {
+        type: 'object',
+        required: ['events'],
+        properties: { events: { type: 'array', items: ref('StaffEvent') } },
+      },
+      TicketTokenResponse: {
+        type: 'object',
+        required: ['ticketToken'],
+        properties: { ticketToken: { type: 'string' } },
+      },
+      CheckinRequest: {
+        type: 'object',
+        required: ['eventId', 'ticketToken'],
+        additionalProperties: false,
+        properties: {
+          eventId: { type: 'string', minLength: 1 },
+          ticketToken: { type: 'string', minLength: 1 },
+        },
+      },
+      CheckinResult: {
+        type: 'object',
+        required: ['reference', 'status', 'checkedAt'],
+        properties: {
+          reference: { type: 'string' },
+          status: { type: 'string', const: 'checked_in' },
+          checkedAt: { type: 'integer', description: 'Check-in time as Unix milliseconds.' },
         },
       },
       NewEvent: {

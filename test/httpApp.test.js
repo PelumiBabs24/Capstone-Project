@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/http/app.js';
 import { Router } from '../src/http/router.js';
+import { DomainError } from '../src/domain/errors.js';
+import { createRateLimiter } from '../src/lib/rateLimit.js';
 
 async function withServer(server, run) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -60,7 +62,7 @@ test('Scalar API Client origin receives its matching CORS headers', async () => 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('access-control-allow-origin'), 'https://client.scalar.com');
     assert.equal(response.headers.get('vary'), 'Origin');
-    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, DELETE, OPTIONS');
     assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, Authorization');
     assert.equal(response.headers.get('access-control-allow-credentials'), null);
   });
@@ -93,7 +95,7 @@ test('OPTIONS preflight returns 204 with only the configured methods and headers
     });
     assert.equal(response.status, 204);
     assert.equal(response.headers.get('access-control-allow-origin'), 'https://hoppscotch.io');
-    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+    assert.equal(response.headers.get('access-control-allow-methods'), 'GET, POST, DELETE, OPTIONS');
     assert.equal(response.headers.get('access-control-allow-headers'), 'Content-Type, Authorization');
     assert.equal(response.headers.get('vary'), 'Origin');
     assert.equal(response.headers.get('access-control-allow-credentials'), null);
@@ -135,6 +137,58 @@ test('malformed JSON returns a JSON 400 error', async () => {
     assert.deepEqual(await response.json(), {
       error: { code: 'BAD_REQUEST', message: 'Request body contains invalid JSON' },
     });
+  });
+});
+
+test('login and check-in rate limits return Retry-After headers', async () => {
+  let now = 1000;
+  const rateLimiter = createRateLimiter({
+    clock: { now: () => now },
+    loginLimit: 1,
+    loginWindowMs: 15_000,
+    checkinLimit: 1,
+    checkinWindowMs: 60_000,
+  });
+  const router = new Router();
+  router.post('/api/checkin', () => ({ accepted: true }));
+  const server = createApp({
+    router,
+    rateLimiter,
+    authService: {
+      signup: async () => ({}),
+      login: async () => {
+        throw new DomainError('INVALID_CREDENTIALS', 'Email or password is incorrect');
+      },
+      getCurrentUser: async () => ({}),
+    },
+  });
+
+  await withServer(server, async (baseUrl) => {
+    const login = () => fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'person@example.com', password: 'bad-password' }),
+    });
+    assert.equal((await login()).status, 401);
+    const blockedLogin = await login();
+    assert.equal(blockedLogin.status, 429);
+    assert.equal(blockedLogin.headers.get('retry-after'), '15');
+
+    const malformedCheckin = await fetch(`${baseUrl}/api/checkin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{invalid',
+    });
+    assert.equal(malformedCheckin.status, 400);
+
+    const blockedCheckin = await fetch(`${baseUrl}/api/checkin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(blockedCheckin.status, 429);
+    assert.equal(blockedCheckin.headers.get('retry-after'), '60');
+    assert.equal(now, 1000);
   });
 });
 

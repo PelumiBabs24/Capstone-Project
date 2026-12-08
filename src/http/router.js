@@ -39,6 +39,10 @@ export class Router {
     return this.add('POST', path, handler);
   }
 
+  delete(path, handler) {
+    return this.add('DELETE', path, handler);
+  }
+
   hasRoute(method, path) {
     return this.#routes.some(
       (route) => route.method === method.toUpperCase() && route.path === path,
