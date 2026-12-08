@@ -343,100 +343,6 @@ test('SQLite-backed API data remains available after server and database restart
         }),
       });
 
-      test('SQLite migrates existing Build 6 records and persists registered users after restart', async () => {
-        const directory = mkdtempSync(path.join(tmpdir(), 'ticketing-migration-test-'));
-        const databasePath = path.join(directory, 'legacy.db');
-        const legacy = new DatabaseSync(databasePath);
-        legacy.exec(`
-          PRAGMA foreign_keys = ON;
-          CREATE TABLE users (
-            id TEXT PRIMARY KEY,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-          );
-          CREATE TABLE events (
-            id TEXT PRIMARY KEY,
-            organizer_id TEXT NOT NULL REFERENCES users(id),
-            title TEXT NOT NULL,
-            city TEXT NOT NULL,
-            venue TEXT NOT NULL DEFAULT '',
-            starts_at TEXT NOT NULL,
-            status TEXT NOT NULL
-          );
-          CREATE TABLE ticket_tiers (
-            id TEXT PRIMARY KEY,
-            event_id TEXT NOT NULL REFERENCES events(id),
-            name TEXT NOT NULL,
-            price_cents INTEGER NOT NULL,
-            capacity INTEGER NOT NULL,
-            sold INTEGER NOT NULL DEFAULT 0,
-            reserved INTEGER NOT NULL DEFAULT 0
-          );
-          CREATE TABLE bookings (
-            id TEXT PRIMARY KEY,
-            reference TEXT NOT NULL UNIQUE,
-            user_id TEXT NOT NULL REFERENCES users(id),
-            tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
-            quantity INTEGER NOT NULL,
-            amount_cents INTEGER NOT NULL,
-            status TEXT NOT NULL
-          );
-          INSERT INTO users (id) VALUES ('legacy-organizer'), ('legacy-attendee');
-          INSERT INTO events (id, organizer_id, title, city, venue, starts_at, status)
-            VALUES ('legacy-event', 'legacy-organizer', 'Legacy event', 'Lagos', 'Hall', '2027-06-15T17:00:00.000Z', 'published');
-          INSERT INTO ticket_tiers (id, event_id, name, price_cents, capacity, sold)
-            VALUES ('legacy-tier', 'legacy-event', 'General', 2500, 4, 1);
-          INSERT INTO bookings (id, reference, user_id, tier_id, quantity, amount_cents, status)
-            VALUES ('legacy-booking', 'LEGACY01', 'legacy-attendee', 'legacy-tier', 1, 2500, 'paid');
-        `);
-        legacy.close();
-
-        let database;
-        try {
-          database = createDatabase(databasePath);
-          let repository = new SqliteRepository(database);
-          assert.ok(database.prepare('PRAGMA table_info(bookings)').all()
-            .some(({ name }) => name === 'checked_at'));
-          assert.equal(database.prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'event_staff'",
-          ).get()?.name, 'event_staff');
-          assert.equal((await repository.findEventById('legacy-event')).title, 'Legacy event');
-          assert.equal((await repository.findBookingByReference('LEGACY01')).status, 'paid');
-          assert.equal(database.prepare(
-            'SELECT email, password_hash, role FROM users WHERE id = ?',
-          ).get('legacy-attendee').email, null);
-
-          const auth = createAuthService(repository);
-          const account = await auth.signup({
-            email: 'Persistent@example.com',
-            password: 'secure-password',
-            role: 'attendee',
-          });
-          assert.equal(account.user.email, 'persistent@example.com');
-          database.close();
-
-          database = createDatabase(databasePath);
-          repository = new SqliteRepository(database);
-          const loggedIn = await createAuthService(repository).login({
-            email: 'PERSISTENT@example.com',
-            password: 'secure-password',
-          });
-          assert.equal(loggedIn.user.id, account.user.id);
-          assert.equal((await repository.findEventById('legacy-event')).title, 'Legacy event');
-          assert.equal((await repository.findBookingByReference('LEGACY01')).status, 'paid');
-          assert.throws(
-            () => database.prepare('INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
-              'duplicate-email',
-              'persistent@example.com',
-              'hash',
-              'attendee',
-            ),
-            /UNIQUE constraint failed: users.email/,
-          );
-        } finally {
-          if (database?.isOpen) database.close();
-          rmSync(directory, { recursive: true, force: true });
-        }
-      });
       assert.equal(eventResponse.status, 201);
       event = await eventResponse.json();
 
@@ -485,6 +391,101 @@ test('SQLite-backed API data remains available after server and database restart
     });
   } finally {
     if (database.isOpen) database.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('SQLite migrates existing Build 6 records and persists registered users after restart', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'ticketing-migration-test-'));
+  const databasePath = path.join(directory, 'legacy.db');
+  const legacy = new DatabaseSync(databasePath);
+  legacy.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE users (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE events (
+      id TEXT PRIMARY KEY,
+      organizer_id TEXT NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL,
+      city TEXT NOT NULL,
+      venue TEXT NOT NULL DEFAULT '',
+      starts_at TEXT NOT NULL,
+      status TEXT NOT NULL
+    );
+    CREATE TABLE ticket_tiers (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      name TEXT NOT NULL,
+      price_cents INTEGER NOT NULL,
+      capacity INTEGER NOT NULL,
+      sold INTEGER NOT NULL DEFAULT 0,
+      reserved INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE bookings (
+      id TEXT PRIMARY KEY,
+      reference TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+      quantity INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      status TEXT NOT NULL
+    );
+    INSERT INTO users (id) VALUES ('legacy-organizer'), ('legacy-attendee');
+    INSERT INTO events (id, organizer_id, title, city, venue, starts_at, status)
+      VALUES ('legacy-event', 'legacy-organizer', 'Legacy event', 'Lagos', 'Hall', '2027-06-15T17:00:00.000Z', 'published');
+    INSERT INTO ticket_tiers (id, event_id, name, price_cents, capacity, sold)
+      VALUES ('legacy-tier', 'legacy-event', 'General', 2500, 4, 1);
+    INSERT INTO bookings (id, reference, user_id, tier_id, quantity, amount_cents, status)
+      VALUES ('legacy-booking', 'LEGACY01', 'legacy-attendee', 'legacy-tier', 1, 2500, 'paid');
+  `);
+  legacy.close();
+
+  let database;
+  try {
+    database = createDatabase(databasePath);
+    let repository = new SqliteRepository(database);
+    assert.ok(database.prepare('PRAGMA table_info(bookings)').all()
+      .some(({ name }) => name === 'checked_at'));
+    assert.equal(database.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'event_staff'",
+    ).get()?.name, 'event_staff');
+    assert.equal((await repository.findEventById('legacy-event')).title, 'Legacy event');
+    assert.equal((await repository.findBookingByReference('LEGACY01')).status, 'paid');
+    assert.equal(database.prepare(
+      'SELECT email, password_hash, role FROM users WHERE id = ?',
+    ).get('legacy-attendee').email, null);
+
+    const auth = createAuthService(repository);
+    const account = await auth.signup({
+      email: 'Persistent@example.com',
+      password: 'secure-password',
+      role: 'attendee',
+    });
+    assert.equal(account.user.email, 'persistent@example.com');
+    database.close();
+
+    database = createDatabase(databasePath);
+    repository = new SqliteRepository(database);
+    const loggedIn = await createAuthService(repository).login({
+      email: 'PERSISTENT@example.com',
+      password: 'secure-password',
+    });
+    assert.equal(loggedIn.user.id, account.user.id);
+    assert.equal((await repository.findEventById('legacy-event')).title, 'Legacy event');
+    assert.equal((await repository.findBookingByReference('LEGACY01')).status, 'paid');
+    assert.throws(
+      () => database.prepare('INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
+        'duplicate-email',
+        'persistent@example.com',
+        'hash',
+        'attendee',
+      ),
+      /UNIQUE constraint failed: users.email/,
+    );
+  } finally {
+    if (database?.isOpen) database.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });
