@@ -185,6 +185,16 @@ Build 6 intentionally keeps checkout and data in browser memory. The React app
 uses the real API and secure bearer-token identity; it runs separately from the
 legacy static frontend.
 
+## Project Contributors
+
+**Capstone Project – Group 31**
+
+1. Victor Itopa Emmanuel
+2. Samuel Emmanuel
+3. Blessed Victor
+4. Babashola Oluwapelumi Kolade
+5. Olanipekun Noah
+
 ## Product backlog
 
 See [docs/user-stories.md](docs/user-stories.md) for acceptance criteria and build status.
