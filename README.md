@@ -194,6 +194,7 @@ legacy static frontend.
 3. Blessed Victor
 4. Babashola Oluwapelumi Kolade
 5. Olanipekun Noah
+6. Chukwudi Okwara Kalu
 
 ## Product backlog
 
